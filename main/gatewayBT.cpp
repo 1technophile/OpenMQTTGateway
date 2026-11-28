@@ -407,7 +407,7 @@ void createOrUpdateDevice(const char* mac, uint8_t flags, int model, int mac_typ
     device->lastAdvData = (flags & device_flags_advData) ? millis() : 0;
     device->macType = mac_type;
     // Check name length
-    if (strlen(name) > 20) {
+    if (strlen(name) >= 20) {
       THEENGS_LOG_WARNING(F("Name too long, truncating" CR));
       strncpy(device->name, name, 20);
       device->name[19] = '\0';
