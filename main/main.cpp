@@ -1845,6 +1845,10 @@ void ESPRestart(byte reason) {
   jsondata["uptime"] = uptime();
   jsondata["origin"] = subjectLOGtoMQTT;
   pub(jsondata); // We go to MQTT bypassing the queue to ensure the message is sent
+  // The publication only hands the message to the network stack, leave it the time to reach the broker before rebooting
+  if (SYSConfig.mqtt && !SYSConfig.offline) {
+    delay(RestartReasonSendDelay);
+  }
   // Clean queue
   while (!jsonQueue.empty()) {
     jsonQueue.pop();

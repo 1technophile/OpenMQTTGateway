@@ -191,6 +191,9 @@
 #ifndef GeneralTimeOut
 #  define GeneralTimeOut 20 // time out if a task is stuck in seconds (should be more than TimeBetweenReadingRN8209/1000) and more than 3 seconds, the WDT will reset the ESP, used also for MQTT connection
 #endif
+#ifndef RestartReasonSendDelay
+#  define RestartReasonSendDelay 200 // time in ms left to the restart reason message to reach the broker before rebooting
+#endif
 #ifndef QueueSemaphoreTimeOutTask
 #  define QueueSemaphoreTimeOutTask 3000 // time out for semaphore retrieval from a task
 #endif
