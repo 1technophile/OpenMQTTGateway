@@ -82,7 +82,9 @@ The same binary embeds the OOK and the FSK decoders, the modulation is a setting
 
 When the modulation changes, the gateway saves the RF configuration (frequency included) and restarts to apply it. The current modulation is published with the RF state under the `modulation` key.
 
-The `-fsk` environments only set FSK as the default modulation of a fresh gateway.
+The modulation can also be changed from the WebUI (Configure RF) and from Home Assistant with the `RTL_433: Modulation` select entity of the gateway.
+
+The `-fsk` environments are the same firmware as their main environment, they only set FSK and its frequency as the defaults of a fresh gateway.
 
 ### Change Signal RSSI Threshold Delta
 

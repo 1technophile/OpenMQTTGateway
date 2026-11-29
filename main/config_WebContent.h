@@ -153,6 +153,9 @@ const char config_rf_body[] = body_header
     "<p><b>Active library</b><br>"
     "<select id='ar' name='ar'>%s</select></p>"
 
+    // RTL_433 modulation dropdown, empty when RTL_433 is not built in
+    "%s"
+
     /* // Need testing
     "<p><b>OOK Threshold</b><br>"
     "<input type='number' id='oo' name='oo' step='any' value='%d'></p>"

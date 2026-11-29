@@ -615,7 +615,7 @@ void createDiscovery(const char* sensor_type,
   }
 
   if (enum_options != nullptr) {
-    sensor["ops"] = enum_options; // options
+    sensor["ops"] = serialized(enum_options); // options, a JSON array like ["a","b"]
   }
 
   DynamicJsonDocument jsonDeviceBuffer(JSON_MSG_BUFFER);
@@ -1033,6 +1033,23 @@ void pubMqttDiscovery() {
 
   createDiscoveryFromList(nullptr, gatewayRFM69, 1, nullptr, nullptr, nullptr,
                           true, subjectRFM69toMQTT, will_Topic, nullptr);
+#  endif
+
+#  ifdef ZgatewayRTL_433
+#    include "config_RF.h"
+  THEENGS_LOG_TRACE(F("gatewayRTL_433Discovery" CR));
+  // The gateway saves the RF configuration and restarts when the modulation changes.
+  // RTL_433 signals can share the state topic, keep the current state for those.
+  createDiscovery(HASS_TYPE_SELECT, //set Type
+                  subjectcommonRFtoMQTT, "RTL_433: Modulation", (char*)getUniqueId("rtl433modulation", "").c_str(), //set state_topic,name,uniqueId
+                  will_Topic, "", "{{ value_json.modulation | default(this.state) }}", //set availability_topic,device_class,value_template,
+                  "", "", "", //set,payload_on,payload_off,unit_of_meas,
+                  0, //set  off_delay
+                  Gateway_AnnouncementMsg, will_Message, true, subjectMQTTtoRFset, //set,payload_available,payload_not available   ,is a gateway entity, command topic
+                  "", "", "", "", false, // device name, device manufacturer, device model, device ID, retain,
+                  stateClassNone, nullptr, nullptr, //State Class, state_off, state_on
+                  "[\"OOK\",\"FSK\"]", "{\"modulation\":\"{{ value }}\"}" // enum_options, command_template
+  );
 #  endif
 
 #  ifdef ZgatewayLORA

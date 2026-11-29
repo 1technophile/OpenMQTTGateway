@@ -1357,6 +1357,9 @@ std::map<int, String> activeReceiverOptions = {
 };
 
 extern RFConfiguration iRFConfig;
+#    ifdef ZgatewayRTL_433
+extern bool RTLmodulationRestartNeeded(bool ookModulation);
+#    endif
 
 bool isValidReceiver(int receiverId) {
   // Check if the receiverId exists in the activeReceiverOptions map
@@ -1430,6 +1433,35 @@ void handleRF() {
         WEBtoRF["rssithreshold"] = iRFConfig.getRssiThreshold();
         update = true;
       }
+#    ifdef ZgatewayRTL_433
+      if (server.hasArg("mo")) {
+        String modulation = server.arg("mo");
+        if (modulation == "OOK" || modulation == "FSK") {
+          WEBtoRF["modulation"] = modulation;
+          update = true;
+          if (RTLmodulationRestartNeeded(modulation == "OOK")) {
+            // The modulation is only applied at boot: answer first, loadFromMessage
+            // below saves the RF configuration and restarts the gateway
+            THEENGS_LOG_NOTICE(F("[WebUI] Save RF config and restart" CR));
+            char jsonChar[100];
+            modulesHeading(jsonChar, sizeof(jsonChar));
+            beginChunkedResponse();
+            sendHeaderChunk((String(gateway_name) + " - Save and Restart").c_str());
+            server.sendContent(restart_script);
+            server.sendContent(script);
+            server.sendContent(style);
+            sendBodyChunk(reset_body, jsonChar, gateway_name, "Save and Restart");
+            sendFooterChunk();
+            delay(2000);
+            WEBtoRF["save"] = true;
+            iRFConfig.loadFromMessage(WEBtoRF);
+            return;
+          }
+        } else {
+          THEENGS_LOG_WARNING(F("[WebUI] Invalid Modulation" CR));
+        }
+      }
+#    endif
       if (update) {
         THEENGS_LOG_NOTICE(F("[WebUI] Save data" CR));
         WEBtoRF["save"] = true;
@@ -1442,13 +1474,21 @@ void handleRF() {
 
   String activeReceiverHtml = generateActiveReceiverOptions(iRFConfig.getActiveReceiver());
 
+  String modulationHtml = "";
+#    ifdef ZgatewayRTL_433
+  modulationHtml = "<p><b>RTL_433 modulation (restart required)</b><br><select id='mo' name='mo'>";
+  modulationHtml += String("<option value='OOK'") + (iRFConfig.getOokModulation() ? " selected" : "") + ">OOK</option>";
+  modulationHtml += String("<option value='FSK'") + (iRFConfig.getOokModulation() ? "" : " selected") + ">FSK</option>";
+  modulationHtml += "</select></p>";
+#    endif
+
   char jsonChar[100];
   modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure RF").c_str());
   server.sendContent(script);
   server.sendContent(style);
-  sendBodyChunk(config_rf_body, jsonChar, gateway_name, iRFConfig.getFrequency(), activeReceiverHtml.c_str());
+  sendBodyChunk(config_rf_body, jsonChar, gateway_name, iRFConfig.getFrequency(), activeReceiverHtml.c_str(), modulationHtml.c_str());
   sendFooterChunk();
 }
 #  endif
