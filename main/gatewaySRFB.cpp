@@ -112,7 +112,7 @@ void _rfbDecode() {
   last = millis();
 
   byte action = _uartbuf[0];
-  char buffer[RF_MESSAGE_SIZE * 2 + 1] = {0};
+  char buffer[RF_MESSAGE_SIZE * 2 + 2] = {0};
 
   if (action == RF_CODE_RFIN) {
     TheengsUtils::_rawToHex(&_uartbuf[1], buffer, RF_MESSAGE_SIZE);
