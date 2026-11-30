@@ -61,6 +61,7 @@
             "heltec-rtl_433-fsk",
             "heltec-ble",
             "heltec-wifi-lora-32",
+            "heltec-wifi-lora-32-v2",
             "lilygo-rtl_433",
             "lilygo-rtl_433-fsk",
             "lilygo-t3-s3-rtl_433",
