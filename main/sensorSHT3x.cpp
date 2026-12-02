@@ -64,8 +64,8 @@ static bool sht3xCommand(uint16_t cmd) {
 }
 
 static bool sht3xRead(float& tempc, float& hum) {
-  if (!sht3xCommand(0x2400)) return false;      // single shot, high repeatability, no clock stretching
-  delay(20);                                    // max conversion time 15.5 ms
+  if (!sht3xCommand(0x2400)) return false; // single shot, high repeatability, no clock stretching
+  delay(20); // max conversion time 15.5 ms
   if (Wire.requestFrom((uint8_t)SHT3x_I2C_ADDR, (uint8_t)6) != 6) return false;
   uint8_t d[6];
   for (int i = 0; i < 6; i++) d[i] = Wire.read();
