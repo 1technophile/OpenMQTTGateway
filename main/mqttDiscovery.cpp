@@ -853,6 +853,17 @@ void pubMqttDiscovery() {
                           true, LM75TOPIC, will_Topic, nullptr);
 #  endif
 
+#  ifdef ZsensorSHT3x
+#    include "config_SHT3x.h"
+  const char* SHT3xsensor[][13] = {
+      {HASS_TYPE_SENSOR, "SHT3x: Temperature", "sht3x-temp", HASS_CLASS_TEMPERATURE, jsonTempc, "", "", HASS_UNIT_CELSIUS, stateClassMeasurement, nullptr, nullptr, nullptr, nullptr},
+      {HASS_TYPE_SENSOR, "SHT3x: Humidity", "sht3x-hum", HASS_CLASS_HUMIDITY, jsonHum, "", "", HASS_UNIT_PERCENT, stateClassMeasurement, nullptr, nullptr, nullptr, nullptr}};
+
+  THEENGS_LOG_TRACE(F("SHT3xDiscovery" CR));
+  createDiscoveryFromList(nullptr, SHT3xsensor, 2, nullptr, nullptr, nullptr,
+                          true, SHT3xTOPIC, will_Topic, nullptr);
+#  endif
+
 #  ifdef ZsensorAHTx0
 #    include "config_AHTx0.h"
   const char* AHTsensor[][13] = {
