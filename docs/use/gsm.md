@@ -1,3 +1,6 @@
+---
+description: "Send and receive SMS over MQTT with the OpenMQTTGateway GSM 2G gateway: topics, JSON payloads and examples."
+---
 # GSM 2G gateway
 ## Receiving SMS from 2G
 
@@ -18,8 +21,8 @@ This command will send by SMS the sentence "hello" and use the phone number 0123
 
 Arduino IDE serial data received when publishing data by MQTT
 
-![](../img/OpenMQTTGateway_serial_2G_1.jpg)
+![Serial monitor output when an MQTT command is sent as an SMS](../img/OpenMQTTGateway_serial_2G_1.jpg)
 
 Arduino IDE serial data received when receiving SMS
 
-![](../img/OpenMQTTGateway_serial_2G_2.jpg)
+![Serial monitor output when an SMS is received by the gateway](../img/OpenMQTTGateway_serial_2G_2.jpg)

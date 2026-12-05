@@ -1,6 +1,6 @@
 ---
 title: Bluetooth ESP32 gateway
-description: Versatile Bluetooth gateway that scans and decodes data from various Bluetooth Low Energy (BLE) devices. It integrates seamlessly with MQTT brokers and controllers like Home Assistant and OpenHAB. Monitor temperature, humidity, pressure, and more for smarter control.
+description: BLE gateway for ESP32 that scans and decodes Bluetooth Low Energy sensors, publishing temperature, humidity and more to MQTT and Home Assistant.
 ---
 # Bluetooth gateway
 

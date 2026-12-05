@@ -1,3 +1,6 @@
+---
+description: Build OpenMQTTGateway from source with PlatformIO or Arduino IDE to customise modules, pins and credentials for your board.
+---
 # (Option 3) Upload your configurations
 
 ## Introduction

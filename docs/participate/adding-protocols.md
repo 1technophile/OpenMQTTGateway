@@ -1,3 +1,6 @@
+---
+description: "How to add support for a new device or protocol to OpenMQTTGateway: BLE decoders, RF, IR and LoRa, and where to submit each contribution."
+---
 # Adding protocols
 
 Adding your device protocol to OpenMQTTGateway increases interoperability and creates new use cases. Use the steps below to pick the right path and upstream your changes.

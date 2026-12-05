@@ -1,3 +1,6 @@
+---
+description: "Home automation controllers compatible with OpenMQTTGateway over MQTT: Home Assistant, OpenHAB, Jeedom, Domoticz, Node-RED and others."
+---
 # Controller
 MQTT enables you to connect easily a controller so as to monitor, control and automate scenarios.
 

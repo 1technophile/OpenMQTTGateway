@@ -1,3 +1,6 @@
+---
+description: Use the OpenMQTTGateway WebUI on ESP32 to configure WiFi, MQTT and modules, view gateway state, read the console and upgrade the firmware.
+---
 # WebUI
 
 For ESP32 based environments a WebUI is available to provide basic configuration and monitoring of your OpenMQTTGateway Device.  Functions included are:
@@ -8,7 +11,7 @@ For ESP32 based environments a WebUI is available to provide basic configuration
 * Console
 * Restart
 
-# Login Authentication
+## Login Authentication
 
 By default access to the WebUI uses basic authentication to control access to your OpenMQTTGateway Device.  The login is `admin` and the password is your `gateway password` (if unchanged during onboarding there is no password).
 
@@ -16,7 +19,7 @@ By default access to the WebUI uses basic authentication to control access to yo
 The communication with the WebUI is not encrypted, which means that your data may be visible on your local network.
 :::
 
-# Configuration Options
+## Configuration Options
 
 ## WiFi
 
@@ -38,15 +41,15 @@ Ability to add the default AES BLE decryption key, and multiple per-device `maca
 
 Ability to temporarily change the logging level.
 
-# Information
+## Information
 
 Details of OpenMQTTGateway Device status
 
-# Firmware Upgrade
+## Firmware Upgrade
 
 Ability to upgrade firmware by URL or to latest version.
 
-# Console
+## Console
 
 Ability to view messages from the OpenMQTTGateway console.  The scope of messages visible in the UI is limited to just the OpenMQTTGateway codebase, messages from the ESP hardware or other libraries are not visible,
 

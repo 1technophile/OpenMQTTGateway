@@ -1,3 +1,6 @@
+---
+description: Integrate OpenMQTTGateway with Jeedom through the jMQTT plugin to receive BLE, RF and IR device data and send commands over MQTT.
+---
 # Integrate Jeedom
 
 Jeedom is free open-source software. [Jeedom Core](https://doc.jeedom.com/en_US/presentation/index) has multiple functionalities: scenario management, historic visualization, curves/graphics generation, text/speech-based interactions… The clear and intuitive interface allows you to set up a complete solution without development knowledge. And using widgets, views and designs, you can build your own interface.

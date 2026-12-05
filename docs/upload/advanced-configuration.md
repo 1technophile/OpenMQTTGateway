@@ -1,3 +1,6 @@
+---
+description: "Advanced OpenMQTTGateway configuration: secure MQTT with TLS and certificates, static network settings, custom topics and build-time options."
+---
 # Advanced configuration of the gateway
 
 ## Secure connection to the broker

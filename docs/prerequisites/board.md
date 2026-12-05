@@ -1,5 +1,6 @@
 ---
 aside: false
+description: "Boards supported by OpenMQTTGateway: ESP32, ESP8266 and ready-made devices, with the gateways and modules each one can run."
 ---
 
 # Boards

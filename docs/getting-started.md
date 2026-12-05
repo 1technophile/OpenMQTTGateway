@@ -1,3 +1,6 @@
+---
+description: "Set up OpenMQTTGateway step by step: flash an ESP32 from your browser, connect it to WiFi and MQTT, and see BLE or RF sensors in Home Assistant."
+---
 # Getting Started
 
 This guide walks you through the two most popular setups from start to finish, flashed **from your browser** and integrated with **Home Assistant**. No soldering, no development environment, about 15 minutes:

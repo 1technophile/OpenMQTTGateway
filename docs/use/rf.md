@@ -1,6 +1,6 @@
 ---
 title: RF gateways (RTL_433/RCSwitch/RF/RF2)
-description: Unlock the potential of RF 433 MHz technology with our universal gateway. Decode signals from various devices, and integrate seamlessly with MQTT systems and controllers like Home Assistant and OpenHAB.
+description: "Universal 433MHz RF gateway: decode weather stations, door sensors and remotes with RTL_433, RCSwitch or Pilight and publish them to MQTT."
 ---
 
 # RF gateways (433mhz/315mhz/868mhz/915mhz)
