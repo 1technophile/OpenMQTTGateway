@@ -1,3 +1,6 @@
+---
+description: "Integrate OpenMQTTGateway with Home Assistant using MQTT auto-discovery or manual YAML: BLE and RF sensors, device trackers, switches and more."
+---
 # Integrate Home Assistant
 
 Home Assistant provide the [MQTT integration](https://www.home-assistant.io/integrations/mqtt/) and through this integration it is possible to exploit and manage the messages published by OpenMQTTGateway.

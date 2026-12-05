@@ -1,3 +1,6 @@
+---
+description: "Guidelines for contributing code to OpenMQTTGateway: pull requests, code style, commit messages and the developer certificate of origin."
+---
 # Development contributions
 
 We like pull requests from everyone and ask you to follow the code of conduct below.
@@ -40,7 +43,7 @@ Some things that will increase the chance that your pull request is accepted:
 * Ask eventually for design guidelines,
 * Write a [good commit message][commit].
 
-[commit]: http://tbaggery.com/2008/04/19/a-note-about-git-commit-messages.html
+[commit]: https://tbaggery.com/2008/04/19/a-note-about-git-commit-messages.html
 
 ## Nightly builds
 
@@ -77,7 +80,7 @@ They are generated from the development branch nightly or from a particular pull
 
 This Developer Certificate Of Origin (DCO) was adopted on June 7, 2021.
 
-The text of this license is available under the [Creative Commons Attribution-ShareAlike 3.0 Unported License](http://creativecommons.org/licenses/by-sa/3.0/).  It is based on the Linux [Developer Certificate Of Origin](http://elinux.org/Developer_Certificate_Of_Origin).
+The text of this license is available under the [Creative Commons Attribution-ShareAlike 3.0 Unported License](https://creativecommons.org/licenses/by-sa/3.0/).  It is based on the Linux [Developer Certificate Of Origin](https://elinux.org/Developer_Certificate_Of_Origin).
 
 To accept the DCO it is required to put a x between [ ] on `[ ] I accept the DCO` in the PR template when submitting it. The [ ] is an opt-in box, so you have to manually accept it.
 

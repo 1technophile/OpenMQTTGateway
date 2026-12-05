@@ -1,3 +1,6 @@
+---
+description: "Read sensors connected to OpenMQTTGateway over MQTT: topics and payloads for BME280, DHT, DS18B20, HC-SR501, INA226 and more."
+---
 # Sensors
 Subscribe to all the messages with mosquitto or open your MQTT client software:
 

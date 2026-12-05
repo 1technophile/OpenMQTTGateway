@@ -1,6 +1,6 @@
 ---
 title: Dimplex Connex gateway
-description: Control Dimplex Connex electric heaters from MQTT and Home Assistant with an ESP32 and an nRF24L01 module. Wiring, pairing heaters to the gateway, and setting zone temperatures.
+description: "Control Dimplex Connex electric heaters from MQTT and Home Assistant with an ESP32 and an nRF24L01 module: wiring, pairing and zones."
 ---
 # Dimplex Connex gateway (2.4 GHz)
 

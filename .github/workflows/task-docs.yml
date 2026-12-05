@@ -129,6 +129,9 @@ jobs:
             --version ${{ steps.version.outputs.version }} \
             --url-prefix ${{ inputs.url-prefix }}
 
+      - name: Check site metadata
+        run: node scripts/check_site_seo.mjs generated/site ${{ inputs.mode }}
+
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3
         if: ${{ inputs.just-check == false }}
@@ -141,6 +144,19 @@ jobs:
           # dev web installer). Dev deploys still clean dev/ as before.
           keep_files: ${{ inputs.destination-dir == '.' }}
           cname: docs.openmqttgateway.com
+
+      # Tell IndexNow search engines (Bing, Yandex, ...) which pages to refresh.
+      # The key is public by design: it is served from the site root.
+      - name: Submit sitemap URLs to IndexNow
+        if: ${{ inputs.just-check == false && inputs.mode == 'prod' }}
+        continue-on-error: true
+        run: |
+          grep -o '<loc>[^<]*' generated/site/sitemap.xml | sed 's/<loc>//' \
+            | jq -R . | jq -s '{host: "docs.openmqttgateway.com", key: "084f6e90e6cb5f0cc6cdc2b950b20cec", urlList: .}' \
+            | curl -sS --fail-with-body --connect-timeout 10 --max-time 30 \
+                -w '\nIndexNow: HTTP %{http_code}\n' \
+                -H 'Content-Type: application/json; charset=utf-8' \
+                --data-binary @- https://api.indexnow.org/indexnow
 
       - name: Run PageSpeed Insights
         if: ${{ inputs.just-check == false && inputs.run-pagespeed == true }}

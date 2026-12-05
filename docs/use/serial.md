@@ -1,3 +1,6 @@
+---
+description: "Bridge an RS232 or serial device to MQTT with the OpenMQTTGateway serial gateway: send and receive raw or JSON data."
+---
 # RS232/Serial gateway
 
 The SERIAL gateway can be used to send and receive data from the serial connection to and from MQTT. Both softwareSerial as hardwareSerial are supported. HardwareSerial can be used for higher baud rates, but is limited to specific pins on most platforms.

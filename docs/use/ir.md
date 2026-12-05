@@ -1,6 +1,6 @@
 ---
 title: Infrared gateway
-description: Unlock the potential of Infrared technology with our universal gateway. Decode signals from various devices, and integrate seamlessly with MQTT systems abd controllers like Home Assistant and OpenHAB.
+description: "Universal infrared gateway: receive and send IR codes from TV, AC and other remotes over MQTT, with Home Assistant and OpenHAB."
 ---
 
 # IR gateway

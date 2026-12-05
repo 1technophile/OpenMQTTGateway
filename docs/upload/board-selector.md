@@ -1,3 +1,8 @@
+---
+description: Pick your board and gateway type, then flash OpenMQTTGateway to an ESP32 or ESP8266 straight from your browser over USB.
+---
+# Board selector
+
 <FlashEnvironmentSelector
   boardsUrl="/boards-info.json"
   firmwareBaseUrl="firmware_build/" />

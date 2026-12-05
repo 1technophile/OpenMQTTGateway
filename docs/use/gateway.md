@@ -1,3 +1,6 @@
+---
+description: "OpenMQTTGateway system commands over MQTT: restart, erase settings, change WiFi or MQTT broker, update firmware over the air, set LEDs and logs."
+---
 # System commands (ESP only)
 
 ## Restart the ESP
@@ -191,7 +194,7 @@ If the connection is successful, the certificates are permanently stored in the 
 6. Handling Connection Failures:
 If the connection fails, the device will revert to the previously used certificate index, and the new certificates will not be saved.
 
-# Firmware update from MQTT (ESP only)
+## Firmware update from MQTT (ESP only)
 
 When the gateway used is from a standard ESP32 environment [listed and defined here](https://github.com/1technophile/OpenMQTTGateway/blob/development/environments.ini), it can be updated through a simple MQTT command:
 ```
@@ -261,7 +264,7 @@ The `server_cert` parameter is optional. If the update server has changed or cer
 The pre-built binaries for **rfbridge** and **avatto-bakeey-ir** have the above WiFi and MQTT broker credentials and the Firmware update via MQTT options disabled. This is due to the restricted available flash, so as to still be able to use OTA firmware updates for these boards.
 :::
 
-# Communication layers
+## Communication layers
 
 ## MQTT
 OpenMQTTGateway uses per default MQTT on top of Ethernet or WiFi for communicating (default: true).
@@ -280,7 +283,7 @@ The build need to have the following macro:
 
 An example scenario is a slave offline ESP32 dedicated to RF decoding connected to another online ESP32 through Serial.
 
-# Indicators
+## Indicators
 
 ## Change the LED indicator brightness
 

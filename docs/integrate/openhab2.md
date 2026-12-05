@@ -1,3 +1,6 @@
+---
+description: Integrate OpenMQTTGateway with OpenHAB 2 using MQTT auto-discovery or manual things and items, including BLE presence detection.
+---
 # Integrate OPENHAB2
 
 ## Auto discovery through home assistant convention
@@ -82,7 +85,7 @@ or
 `Switch OMGSwitch "Prise 1" <poweroutlet> {channel="mqtt:topic:08998877:Power1"}`
 
 
-# Presence detection (from @rickitaly)
+## Presence detection (from @rickitaly)
 
 in thing file:
 

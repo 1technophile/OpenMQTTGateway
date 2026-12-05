@@ -1,3 +1,6 @@
+---
+description: "Use the SSD1306 OLED display on LILYGO and Heltec boards with OpenMQTTGateway: display states, brightness, rotation and MQTT commands."
+---
 # Displays
 
 ## SSD1306 Display (Heltec SX127X, LILYGO® LoRa32 boards, generic SSD1306 displays)

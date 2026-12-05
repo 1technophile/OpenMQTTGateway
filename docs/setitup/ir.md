@@ -1,3 +1,6 @@
+---
+description: "Wire infrared emitter and receiver LEDs to an ESP32 or ESP8266 for the OpenMQTTGateway IR gateway: pinout and schematics."
+---
 # IR gateway
 ## Compatible parts
 |Module|Purpose|

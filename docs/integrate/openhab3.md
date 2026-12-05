@@ -1,3 +1,6 @@
+---
+description: "Integrate OpenMQTTGateway with OpenHAB 3 and 4: discover BLE sensors automatically through the MQTT binding and Home Assistant discovery."
+---
 # Integrate OPENHAB 3/4
 
 This tutorial will show how to integrate the BLE gateway to OpenHAB 3 or 4 leveraging the auto discovery functionality.

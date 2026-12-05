@@ -1,3 +1,6 @@
+---
+description: Join the OpenMQTTGateway community forum to ask questions, share projects and logs, and help other users with BLE, RF, IR and MQTT setups.
+---
 # Community participation
 The first entry step for participating to OMG is sharing and discussing with the [community](https://community.openmqttgateway.com). By sharing your experiences and answering questions you give back what others gave to you.
 

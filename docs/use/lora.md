@@ -1,6 +1,6 @@
 ---
 title: LoRa gateway
-description: Explore the LoRa MQTT gateway, designed for integration with devices utilizing LoRa technology, including the MakerFab soil and moisture sensor, devices from PricelessTookit. Unlock long range communication with the power of LoRa..
+description: "LoRa MQTT gateway for ESP32: receive long-range LoRa sensors such as the Makerfabs soil moisture sensor and publish their data to MQTT."
 ---
 # LoRa gateway
 

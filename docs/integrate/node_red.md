@@ -1,3 +1,6 @@
+---
+description: "Use OpenMQTTGateway with Node-RED: example flows to receive BLE, RF and IR data over MQTT and to send commands back to the gateway."
+---
 # Integrate Node-Red
 
 ## Integrate BLE sensors, devices and display a dashboard

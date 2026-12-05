@@ -1,3 +1,6 @@
+---
+description: Control relays, PWM outputs, LEDs and other actuators connected to OpenMQTTGateway with MQTT commands.
+---
 
 # Actuators
 ## ON/OFF Functionality

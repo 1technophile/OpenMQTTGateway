@@ -1,3 +1,6 @@
+---
+description: "Connect OpenMQTTGateway to AWS IoT Core: create the thing, policy and certificates, then configure the gateway for a secure MQTT connection."
+---
 # Integrate AWS IOT
 ## Create a thing
 

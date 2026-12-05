@@ -1,3 +1,6 @@
+---
+description: "Wire sensors to OpenMQTTGateway: BME280, DHT, DS18B20, HC-SR501, INA226 and others, with pinout and supply voltage for ESP32 and ESP8266."
+---
 # Sensors
 ## Compatible sensors
 |Module|Purpose|
