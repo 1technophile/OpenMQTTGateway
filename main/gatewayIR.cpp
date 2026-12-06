@@ -259,15 +259,27 @@ void XtoIR(const char* topicOri, JsonObject& IRdata) {
 #  endif
 
 bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char* hex, unsigned int valueBITS, uint16_t valueRPT) {
-  uint8_t dataarray[valueBITS];
+  constexpr size_t kMaxIRDataLen = 128;
+  if (valueBITS > kMaxIRDataLen) {
+    THEENGS_LOG_ERROR(F("IR bits (%u) exceeds maximum (%u)" CR), valueBITS, (unsigned int)kMaxIRDataLen);
+    return false;
+  }
+  uint8_t dataarray[kMaxIRDataLen] = {0};
   if (hex) {
-    const char* ptr = NULL;
-    (strstr(hex, "0x") != NULL) ? ptr = hex += 2 : ptr = hex;
-    for (int i = 0; i < sizeof dataarray / sizeof *dataarray; i++) {
-      sscanf(ptr, "%2hhx", &dataarray[i]);
+    const char* ptr = hex;
+    if (strncmp(ptr, "0x", 2) == 0 || strncmp(ptr, "0X", 2) == 0) {
       ptr += 2;
     }
-    for (int i = 0; i < valueBITS; i++) {
+    size_t hexLen = strlen(ptr);
+    size_t maxBytes = hexLen / 2;
+    size_t bytesToParse = valueBITS < maxBytes ? valueBITS : maxBytes;
+    for (size_t i = 0; i < bytesToParse; i++) {
+      if (sscanf(ptr, "%2hhx", &dataarray[i]) != 1) {
+        break;
+      }
+      ptr += 2;
+    }
+    for (size_t i = 0; i < bytesToParse; i++) {
       THEENGS_LOG_TRACE(F("%x"), dataarray[i]);
     }
   }
