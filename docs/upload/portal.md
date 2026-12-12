@@ -43,7 +43,7 @@ If the board is connected by ethernet, the Wifi and password can be empty. If yo
 * Set the MQTT secure connection box to select whether or not the connection should be secure
 * Set the certificate validation to select wether or not you want to validate the server identity with a certificate
 * Copy/paste the MQTT server certificate in the MQTT server cert box (only required if using a secure connection), be sure to include the `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` markers  
-* Add your certificates
+* Optionally copy/paste a client certificate and its private key in the MQTT client cert and MQTT client key boxes, if your broker requires mutual TLS (ESP32 only by default)
 * Click on save
 
 ![WiFi manager save](../img/OpenMQTTGateway_Wifi_Manager_save.png)

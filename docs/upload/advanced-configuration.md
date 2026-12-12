@@ -41,6 +41,17 @@ With WiFi Manager copy your certificate from `-----BEGIN CERTIFICATE-----` to  `
 
 This process can also be used for the other certificates, OTA, client key, client certificate if necessary.
 
+### Mutual TLS with a client certificate
+If your broker requires the gateway to authenticate with a client certificate (mutual TLS), provide the client certificate and its private key in addition to the server certificate. Both should be in PEM ascii format.
+
+With ESP32 this is supported by default: paste them into the `mqtt client cert` and `mqtt client key` fields of WiFi Manager, or set them at build time in `main/certs/default_client_cert.h` and `main/certs/default_client_key.h`. When they are left empty the gateway connects with server authentication only.
+With ESP8266 the support has to be enabled at build time with `MQTT_SECURE_SIGNED_CLIENT`, and both the client certificate and key become mandatory.
+
+::: warning
+The client certificate and key are only used when the server certificate is validated. If `validate cert` is unchecked (or `mqtt_validate` is `false`) they are ignored and a broker requiring a client certificate will refuse the connection.
+The client certificate and its key must be provided together. With only one of them the gateway logs an error and does not present a client certificate, so a broker requiring one will refuse the connection.
+:::
+
 ## Add the received "value" at the end of the topic
 For the gateways that publish a "value" parameter on the json (RF, IR...), it is possible to concatenate this parameter at the end of the topic.
 So as to activate this function you need to set `valueAsATopic` to true in User_config.h

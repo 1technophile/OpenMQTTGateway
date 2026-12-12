@@ -30,8 +30,8 @@ When the portal is active (no saved credentials, or trigger pressed at boot) the
 | `validate`   | `0` / `1`        | `custom_validate_cert`          | yes (always) |
 | `cert`       | PEM (≤ 4096 B)   | `custom_mqtt_cert`              | yes, if length > `MIN_CERT_LENGTH` |
 | `ota_cert`   | PEM (≤ 4096 B)   | `custom_ota_server_cert`        | yes, if length > `MIN_CERT_LENGTH` |
-| `client_cert`| PEM              | `custom_client_cert` (signed-client builds only) | yes, if length > `MIN_CERT_LENGTH` |
-| `client_key` | PEM              | `custom_client_key`  (signed-client builds only) | yes, if length > `MIN_CERT_LENGTH` |
+| `client_cert`| PEM (≤ 4096 B)   | `custom_client_cert` (ESP32, or `MQTT_SECURE_SIGNED_CLIENT` builds) | yes, if length > `MIN_CERT_LENGTH` |
+| `client_key` | PEM (≤ 4096 B)   | `custom_client_key`  (ESP32, or `MQTT_SECURE_SIGNED_CLIENT` builds) | yes, if length > `MIN_CERT_LENGTH` |
 | `topic`      | MQTT base topic  | `custom_mqtt_topic`             | yes, if non-empty (trailing `/` added if missing) |
 | `name`       | Gateway name     | `custom_gateway_name`           | yes, if non-empty |
 | `ota`        | OTA / WebUI password | `custom_ota_pass`           | yes, if non-empty |
