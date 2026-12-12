@@ -35,6 +35,8 @@ You will receive the SHT3x sensor readings every TimeBetweenReadingSHT3x (set in
 
 No external library is needed. The sensor is expected at I2C address 0x44 (ADDR pin to GND or open); set SHT3x_I2C_ADDR to 0x45 if ADDR is tied to 3.3V. On ESP32 the pins default to SDA 21 / SCL 22 and can be changed with SHT3x_I2C_SDA / SHT3x_I2C_SCL.
 
+The I2C bus is shared: if another I2C module (for example AHTx0, which defaults to 16/0) starts the bus first, its pins are used and the SHT3x pin settings are ignored. When combining I2C sensors, connect them all to the same SDA/SCL pins.
+
 If you don't want to resend values that haven't changed you can set SHT3x_always = false in config_SHT3x.h
 
 ### DS18x20

@@ -44,7 +44,6 @@
 #  include "config_SHT3x.h"
 
 unsigned long timeSHT3x = 0;
-static bool sht3xFound = false;
 static uint8_t sht3xFailures = 0; // consecutive failed reads; after 10 the sensor is re-probed only every 10 minutes
 
 static uint8_t sht3xCrc(const uint8_t* data, int len) {
@@ -87,14 +86,11 @@ void setupZsensorSHT3x() {
 #  else
   Wire.begin();
 #  endif
-#  if defined(ESP32)
-  Wire.setTimeOut(50); // ms - a stuck or missing sensor must not block the gateway loop
-#  endif
   sht3xCommand(0x30A2); // soft reset
   delay(5);
   float t, h;
-  sht3xFound = sht3xRead(t, h);
-  if (sht3xFound) {
+  bool found = sht3xRead(t, h);
+  if (found) {
     THEENGS_LOG_NOTICE(F("SHT3x found at 0x%x" CR), SHT3x_I2C_ADDR);
   } else {
     THEENGS_LOG_ERROR(F("SHT3x not found / not answering at 0x%x" CR), SHT3x_I2C_ADDR);
@@ -105,8 +101,8 @@ void MeasureSHT3xTempHum() {
   unsigned long interval = (sht3xFailures >= 10) ? 600000UL : (unsigned long)TimeBetweenReadingSHT3x;
   if (millis() - timeSHT3x > interval) {
     timeSHT3x = millis();
-    static float persisted_t;
-    static float persisted_h;
+    static float persisted_t = NAN; // last published values (rounded to 0.1)
+    static float persisted_h = NAN;
     float t, h;
     if (!sht3xRead(t, h)) {
       if (sht3xFailures < 255) sht3xFailures++;
@@ -116,17 +112,21 @@ void MeasureSHT3xTempHum() {
     sht3xFailures = 0;
     StaticJsonDocument<JSON_MSG_BUFFER> SHT3xdataBuffer;
     JsonObject SHT3xdata = SHT3xdataBuffer.to<JsonObject>();
-    if (t != persisted_t || SHT3x_always) {
-      SHT3xdata["tempc"] = round(t * 10.0f) / 10.0f;
-      SHT3xdata["tempf"] = round(convertTemp_CtoF(t) * 10.0f) / 10.0f;
+    // compare and publish the rounded values; divide by a double so ArduinoJson prints e.g. 21.4, not 21.39999962
+    float rt = round(t * 10.0f) / 10.0f;
+    float rh = round(h * 10.0f) / 10.0f;
+    if (rt != persisted_t || SHT3x_always) {
+      SHT3xdata["tempc"] = round(t * 10.0f) / 10.0;
+      SHT3xdata["tempf"] = round(convertTemp_CtoF(t) * 10.0f) / 10.0;
+      persisted_t = rt;
     }
-    if (h != persisted_h || SHT3x_always) {
-      SHT3xdata["hum"] = round(h * 10.0f) / 10.0f;
+    if (rh != persisted_h || SHT3x_always) {
+      SHT3xdata["hum"] = round(h * 10.0f) / 10.0;
+      persisted_h = rh;
     }
+    if (SHT3xdata.size() == 0) return; // nothing changed
     SHT3xdata["origin"] = SHT3xTOPIC;
     enqueueJsonObject(SHT3xdata);
-    persisted_t = t;
-    persisted_h = h;
   }
 }
 #endif

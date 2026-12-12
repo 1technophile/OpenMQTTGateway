@@ -38,9 +38,11 @@ extern void MeasureSHT3xTempHum();
 #endif
 
 #if defined(ESP32)
-#  if !defined(SHT3x_I2C_SDA) || !defined(SHT3x_I2C_SCL)
-#    define SHT3x_I2C_SDA 21 // ESP32 default I2C pins (free when a CC1101 uses SPI 5/18/19/23, GDO0 12, GDO2 27)
-#    define SHT3x_I2C_SCL 22
+#  ifndef SHT3x_I2C_SDA
+#    define SHT3x_I2C_SDA 21 // ESP32 default I2C SDA (free when a CC1101 uses SPI 5/18/19/23, GDO0 12, GDO2 27)
+#  endif
+#  ifndef SHT3x_I2C_SCL
+#    define SHT3x_I2C_SCL 22 // ESP32 default I2C SCL
 #  endif
 #endif
 
