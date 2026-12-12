@@ -181,6 +181,9 @@ Preferences preferences;
 #ifdef ZsensorAHTx0
 #  include "config_AHTx0.h"
 #endif
+#ifdef ZsensorSHT3x
+#  include "config_SHT3x.h"
+#endif
 #ifdef ZsensorRN8209
 #  include "config_RN8209.h"
 #endif
@@ -1541,6 +1544,10 @@ void setup() {
   setupZsensorLM75();
   modules.add(ZsensorLM75);
 #endif
+#ifdef ZsensorSHT3x
+  setupZsensorSHT3x();
+  modules.add(ZsensorSHT3x);
+#endif
 #ifdef ZsensorAHTx0
   setupZsensorAHTx0();
   modules.add(ZsensorAHTx0);
@@ -2752,6 +2759,9 @@ void loop() {
 #endif
 #ifdef ZsensorLM75
     MeasureTemp(); //Addon to measure Temperature of an LM75 sensor
+#endif
+#ifdef ZsensorSHT3x
+    MeasureSHT3xTempHum(); //Addon: SHT3x temperature/humidity (I2C)
 #endif
 #ifdef ZsensorAHTx0
     MeasureAHTTempHum(); //Addon to measure Temperature, Humidity, of an 'AHTx0' sensor
