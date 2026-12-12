@@ -1786,25 +1786,29 @@ void setupTLS(int index) {
     }
 #    endif
 #    if MQTT_SECURE_SIGNED_CLIENT
+    // The client certificate and key are optional, without them the connection is TLS with server authentication only.
+    // They require the server certificate validation, the TLS client ignores them when it is disabled.
+    const char* client_cert = nullptr;
+    const char* client_key = nullptr;
     if (cnt_parameters_array[index].client_cert.length() > MIN_CERT_LENGTH) {
-      sClient->setCertificate(cnt_parameters_array[index].client_cert.c_str());
-      THEENGS_LOG_NOTICE(F("Client cert found from cert array" CR));
+      client_cert = cnt_parameters_array[index].client_cert.c_str();
     } else if (strlen(ss_client_cert) > MIN_CERT_LENGTH) {
-      sClient->setCertificate(ss_client_cert);
-      THEENGS_LOG_NOTICE(F("Client cert found from ss_client_cert" CR));
-    } else {
-      THEENGS_LOG_ERROR(F("No client cert found" CR));
-      gatewayState = GatewayState::ERROR;
+      client_cert = ss_client_cert;
     }
     if (cnt_parameters_array[index].client_key.length() > MIN_CERT_LENGTH) {
-      sClient->setPrivateKey(cnt_parameters_array[index].client_key.c_str());
-      THEENGS_LOG_NOTICE(F("Client key found from cert array" CR));
+      client_key = cnt_parameters_array[index].client_key.c_str();
     } else if (strlen(ss_client_key) > MIN_CERT_LENGTH) {
-      sClient->setPrivateKey(ss_client_key);
-      THEENGS_LOG_NOTICE(F("Client key found from ss_client_key" CR));
-    } else {
-      THEENGS_LOG_ERROR(F("No client key found" CR));
+      client_key = ss_client_key;
+    }
+    if (client_cert && client_key) {
+      sClient->setCertificate(client_cert);
+      sClient->setPrivateKey(client_key);
+      THEENGS_LOG_NOTICE(F("Client cert and key found, using mutual TLS" CR));
+    } else if (client_cert || client_key) {
+      THEENGS_LOG_ERROR(F("Client cert or key missing, both are required for mutual TLS" CR));
       gatewayState = GatewayState::ERROR;
+    } else {
+      THEENGS_LOG_NOTICE(F("No client cert, server authentication only" CR));
     }
 #    endif
 #  elif defined(ESP8266)

@@ -266,7 +266,11 @@ static const char* OTAserver_cert = "";
 #endif
 
 #ifndef MQTT_SECURE_SIGNED_CLIENT
-#  define MQTT_SECURE_SIGNED_CLIENT 0 // If using a signed certificate for the broker and using client certificate/key set this to true or 1
+#  ifdef ESP32
+#    define MQTT_SECURE_SIGNED_CLIENT 1 // Client certificate/key support (mutual TLS), used only when a client certificate and key are provisioned
+#  else
+#    define MQTT_SECURE_SIGNED_CLIENT 0 // If using a signed certificate for the broker and using client certificate/key set this to true or 1
+#  endif
 #endif
 
 #ifdef PRIVATE_CERTS

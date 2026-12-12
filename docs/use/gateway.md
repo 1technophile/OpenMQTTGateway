@@ -167,6 +167,10 @@ Accepted certificates are:
 * `mqtt_client_key`
 * `ota_server_cert`
 
+::: tip
+A certificate only fits in an MQTT message when the firmware is built with `MQTT_SECURE_DEFAULT` set to true, which raises the message buffer (`JSON_MSG_BUFFER_MAX`) to 2048 bytes. With other builds, set the certificates with WiFi Manager instead.
+:::
+
 2. Verify Certificates in RAM:
 After pushing the certificates, verify that they have been correctly loaded into RAM.
 ```json
