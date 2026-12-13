@@ -74,6 +74,14 @@ IRsend irsend(IR_EMITTER_GPIO, IR_EMITTER_INVERTED);
 #    define WHYNTER_BITS 32U
 #  endif
 
+static uint8_t hexCharToNibble(char c) {
+  if (isdigit((unsigned char)c))
+    return (uint8_t)(c - '0'); // '0' .. '9'
+  if (isupper((unsigned char)c))
+    return (uint8_t)(c - 'A' + 10); // 'A' .. 'F'
+  return (uint8_t)(c - 'a' + 10); // 'a' .. 'f'
+}
+
 // The function below comes from IRMQTTServer.INO on IRremoteESP8266 project from @crankyoldgit
 uint64_t getUInt64fromHex(char const* str) {
   uint64_t result = 0;
@@ -81,16 +89,50 @@ uint64_t getUInt64fromHex(char const* str) {
   // Skip any leading '0x' or '0X' prefix.
   if (str[0] == '0' && (str[1] == 'x' || str[1] == 'X')) offset = 2;
   for (; isxdigit((unsigned char)str[offset]); offset++) {
-    char c = str[offset];
     result *= 16;
-    if (isdigit(c))
-      result += c - '0'; // '0' .. '9'
-    else if (isupper(c))
-      result += c - 'A' + 10; // 'A' .. 'F'
-    else
-      result += c - 'a' + 10; // 'a' .. 'f'
+    result += hexCharToNibble(str[offset]);
   }
   return result;
+}
+
+static size_t getBytesFromHex(const char* str, uint8_t* out, size_t maxBytes, bool* valid = nullptr) {
+  if (valid)
+    *valid = true;
+  if (!str)
+    return 0;
+  size_t offset = 0;
+  // Skip any leading '0x' or '0X' prefix.
+  if (str[0] == '0' && (str[1] == 'x' || str[1] == 'X'))
+    offset = 2;
+  size_t count = 0;
+  while (count < maxBytes && isxdigit((unsigned char)str[offset])) {
+    uint8_t hi = hexCharToNibble(str[offset++]);
+    if (isxdigit((unsigned char)str[offset])) {
+      uint8_t lo = hexCharToNibble(str[offset++]);
+      out[count++] = (uint8_t)((hi << 4) | lo);
+    } else {
+      out[count++] = hi;
+    }
+  }
+  if (valid && str[offset] != '\0' && count < maxBytes) {
+    *valid = false;
+  }
+  return count;
+}
+
+static bool validateStatePayload(const char* protocol_name, unsigned int nbytes, size_t maxBytes, const char* hex, size_t parsedBytes, bool hexValid) {
+  if (nbytes > maxBytes) {
+    THEENGS_LOG_ERROR(F("IR %s byte length (%u) exceeds maximum (%u)" CR), protocol_name, nbytes, (unsigned int)maxBytes);
+    return false;
+  }
+  if (hex) {
+    if (!hexValid) {
+      THEENGS_LOG_WARNING(F("IR %s hex payload contains invalid characters; parsed %u of %u bytes" CR), protocol_name, (unsigned int)parsedBytes, nbytes);
+    } else if (parsedBytes < nbytes) {
+      THEENGS_LOG_WARNING(F("IR %s hex payload shorter (%u bytes) than expected (%u bytes)" CR), protocol_name, (unsigned int)parsedBytes, nbytes);
+    }
+  }
+  return true;
 }
 
 void setupIR() {
@@ -259,17 +301,11 @@ void XtoIR(const char* topicOri, JsonObject& IRdata) {
 #  endif
 
 bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char* hex, unsigned int valueBITS, uint16_t valueRPT) {
-  uint8_t dataarray[valueBITS];
-  if (hex) {
-    const char* ptr = NULL;
-    (strstr(hex, "0x") != NULL) ? ptr = hex += 2 : ptr = hex;
-    for (int i = 0; i < sizeof dataarray / sizeof *dataarray; i++) {
-      sscanf(ptr, "%2hhx", &dataarray[i]);
-      ptr += 2;
-    }
-    for (int i = 0; i < valueBITS; i++) {
-      THEENGS_LOG_TRACE(F("%x"), dataarray[i]);
-    }
+  uint8_t dataarray[kStateSizeMax] = {0};
+  bool hexValid = true;
+  size_t parsedBytes = getBytesFromHex(hex, dataarray, sizeof(dataarray), &hexValid);
+  for (size_t i = 0; i < parsedBytes; i++) {
+    THEENGS_LOG_TRACE(F("%x"), dataarray[i]);
   }
 #  ifdef IR_WHYNTER
   if (strcmp(protocol_name, "WHYNTER") == 0) {
@@ -506,6 +542,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kDaikinStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kDaikinDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendDaikin(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -517,6 +555,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kKelvinatorStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kKelvinatorDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendKelvinator(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -528,6 +568,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kMitsubishiACStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kMitsubishiACMinRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendMitsubishiAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -559,6 +601,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kArgoStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kArgoDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendArgo(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -570,6 +614,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kTrotecStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kTrotecDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendTrotec(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -578,9 +624,11 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "TOSHIBA_AC") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kToshibaACBits;
+      valueBITS = kToshibaACStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kToshibaACMinRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendToshibaAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -589,6 +637,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "FUJITSU_AC") == 0) {
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kFujitsuAcMinRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendFujitsuAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -600,6 +650,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kHaierACStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kHaierAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHaierAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -611,6 +663,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kHitachiAcStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kHitachiAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHitachiAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -622,6 +676,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kHitachiAc1StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kHitachiAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHitachiAC1(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -633,6 +689,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kHitachiAc2StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kHitachiAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHitachiAC2(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -644,6 +702,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kHaierACYRW02StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kHaierAcYrw02DefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHaierACYRW02(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -655,6 +715,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kWhirlpoolAcStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kWhirlpoolAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendWhirlpoolAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -666,6 +728,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kSamsungAcStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kSamsungAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendSamsungAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -684,6 +748,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
       valueBITS = kElectraAcStateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendElectraAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -695,6 +761,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kPanasonicAcStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kPanasonicAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendPanasonicAC(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -719,6 +787,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
 #  endif
 #  ifdef IR_MWM
   if (strcmp(protocol_name, "MWM") == 0) {
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendMWM(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -730,6 +800,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kDaikin2StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kDaikin2DefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendDaikin2(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -759,6 +831,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kTcl112AcStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kTcl112AcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendTcl112Ac(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -790,6 +864,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kMitsubishiHeavy88StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kMitsubishiHeavy88MinRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendMitsubishiHeavy88(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -801,6 +877,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kMitsubishiHeavy152StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kMitsubishiHeavy152MinRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendMitsubishiHeavy152(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -812,6 +890,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kDaikin216StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kDaikin216DefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendDaikin216(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -823,6 +903,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kSharpAcStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kSharpAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendSharpAc(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -856,6 +938,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kDaikin160StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kDaikin160DefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendDaikin160(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -867,6 +951,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kNeoclimaStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kNeoclimaMinRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendNeoclima(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -878,6 +964,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kDaikin176StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kDaikin176DefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendDaikin176(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -889,6 +977,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kDaikin128StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kDaikin128DefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendDaikin128(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -900,6 +990,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kAmcorStateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kAmcorDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendAmcor(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -911,6 +1003,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kDaikin152StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kDaikin152DefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendDaikin152(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -922,6 +1016,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kMitsubishi136StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kMitsubishi136MinRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendMitsubishi136(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -933,6 +1029,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kMitsubishi112StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kMitsubishi112MinRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendMitsubishi112(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -944,6 +1042,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueBITS = kHitachiAc424StateLength;
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kHitachiAcDefaultRepeat);
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHitachiAc424(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -988,6 +1088,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueRPT = std::max(valueRPT, kHitachiAcDefaultRepeat);
     if (valueBITS == 0)
       THEENGS_LOG_ERROR(F("For this protocol you should have a BIT number as there is no default one defined" CR));
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHitachiAc3(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1061,6 +1163,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
       valueBITS = kHitachiAc344StateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHitachiAc344(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1070,6 +1174,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
       valueBITS = kCoronaAcStateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendCoronaAc(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1101,6 +1207,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
       valueBITS = kSanyoAcStateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendSanyoAc(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1110,6 +1218,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
       valueBITS = kVoltasStateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendVoltas(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1154,6 +1264,8 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
       valueRPT = std::max(valueRPT, kMirageMinRepeat);
     if (valueBITS == 0)
       valueBITS = kMirageStateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendMirage(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1211,7 +1323,9 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "KELON168") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kKelon168Bits;
+      valueBITS = kKelon168StateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendKelon168(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1220,7 +1334,9 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "TEKNOPOINT") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kTeknopointBits;
+      valueBITS = kTeknopointStateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendTeknopoint(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1229,7 +1345,9 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "HAIER_AC176") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kHaierAC176Bits;
+      valueBITS = kHaierAC176StateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHaierAC176(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1247,7 +1365,9 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "SANYO_AC88") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kSanyoAc88Bits;
+      valueBITS = kSanyoAc88StateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendSanyoAc88(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1256,7 +1376,9 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "TROTEC_3550") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kTrotecBits;
+      valueBITS = kTrotecStateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendTrotec3550(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1274,7 +1396,9 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "RHOSS") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kRhossBits;
+      valueBITS = kRhossStateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendRhoss(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1301,7 +1425,9 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "HITACHI_AC264") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kHitachiAc264Bits;
+      valueBITS = kHitachiAc264StateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHitachiAc264(dataarray, valueBITS, valueRPT);
     return true;
   }
@@ -1310,7 +1436,9 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   if (strcmp(protocol_name, "HITACHI_AC296") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueBITS == 0)
-      valueBITS = kHitachiAc296Bits;
+      valueBITS = kHitachiAc296StateLength;
+    if (!validateStatePayload(protocol_name, valueBITS, sizeof(dataarray), hex, parsedBytes, hexValid))
+      return false;
     irsend.sendHitachiAc296(dataarray, valueBITS, valueRPT);
     return true;
   }
