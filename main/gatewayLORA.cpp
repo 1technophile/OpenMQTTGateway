@@ -275,8 +275,16 @@ boolean _MQTTtoWiPhone(JsonObject& LORAdata) {
   wiphonemsg.from = strtol(LORAdata["from"], NULL, 16);
   wiphonemsg.to = strtol(LORAdata["to"], NULL, 16);
   const char* message = LORAdata["message"];
-  strlcpy(wiphonemsg.message, message, WIPHONE_MAX_MESSAGE_LEN);
-  LoRa.write((uint8_t*)&wiphonemsg, strlen(message) + WIPHONE_MESSAGE_MIN_LEN + 1);
+  if (message == nullptr) {
+    THEENGS_LOG_ERROR(F("MQTTtoLORA Fail: WiPhone message is missing" CR));
+    return false;
+  }
+
+  size_t message_len = strlcpy(wiphonemsg.message, message, WIPHONE_MAX_MESSAGE_LEN);
+  if (message_len >= WIPHONE_MAX_MESSAGE_LEN) {
+    message_len = WIPHONE_MAX_MESSAGE_LEN - 1;
+  }
+  LoRa.write((uint8_t*)&wiphonemsg, message_len + WIPHONE_MESSAGE_MIN_LEN + 1);
   return true;
 }
 
