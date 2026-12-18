@@ -187,7 +187,8 @@ void XtoONOFF(const char* topicOri, JsonObject& ONOFFdata) {
       }
 #    endif
 #    ifdef ESP32
-      if (ONOFFConfig.useLastStateOnStart) {
+      // Only the default actuator is restored on restart, so only its state is recorded
+      if (ONOFFConfig.useLastStateOnStart && gpio == ACTUATOR_ONOFF_GPIO) {
         ONOFFdata["save"] = true;
         ONOFFConfig_fromJson(ONOFFdata);
       }
