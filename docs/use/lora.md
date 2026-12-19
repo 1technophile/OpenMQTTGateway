@@ -29,6 +29,10 @@ The LoRa gateway can be configured by MQTT commands or by using the WebUI, here 
 * invertiq: boolean
 * onlyknown: boolean
 
+**Heltec V4.3** uses `frequency` 863000000–928000000 Hz (default 868000000), `txpower` 4–28 dBm at the antenna connector (default 14), and `spreadingfactor` 5–12.
+It also accepts `signalbandwidth` 15600 (same as 15500) and 500000 Hz.
+Set `rxboostedgain` to `true` for higher RX gain and current consumption (default `false`).
+
 With the WebUI:
 ![LoRa configuration page](../img/OpenMQTTGateway_LORA_Configuration.png)
 

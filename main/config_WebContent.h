@@ -170,14 +170,23 @@ const char config_lora_body[] = body_header
     "<form method='get' action='la'>"
 
     "<p><b>Frequency (Hz)</b><br>"
-    "<input type='number' id='lf' name='lf' min='137000000' max='1020000000' list='lfl' value='%ld' required>"
-    "<datalist id='lfl'><option value='433000000'><option value='868000000'><option value='915000000'></datalist></p>"
+    "<input type='number' id='lf' name='lf' min='%d' max='%d' list='lfl' value='%d' required>"
+    "<datalist id='lfl'>"
+#if !defined(LORA_RADIO_SX1262)
+    "<option value='433000000'>"
+#endif
+    "<option value='868000000'><option value='915000000'></datalist></p>"
 
-    "<p><b>TX Power (dBm, 2 to 20)</b><br>"
-    "<input type='number' id='lt' name='lt' min='2' max='20' value='%d' required></p>"
+    "<p><b>TX Power (dBm)</b><br>"
+    "<input type='number' id='lt' name='lt' min='%d' max='%d' value='%d' required></p>";
 
+const char config_lora_modulation[] =
     "<p><b>Spreading Factor</b><br>"
     "<select id='ls' name='ls'>"
+#if defined(LORA_RADIO_SX1262)
+    "<option %s value='5'>SF5</option>"
+    "<option %s value='6'>SF6</option>"
+#endif
     "<option %s value='7'>SF7</option>"
     "<option %s value='8'>SF8</option>"
     "<option %s value='9'>SF9</option>"
@@ -209,7 +218,11 @@ const char config_lora_body[] = body_header
     "</select></p>"
 
     "<p><b>Preamble Length</b><br>"
+#if defined(LORA_RADIO_SX1262)
+    "<input type='number' id='ll' name='ll' min='6' max='65535' value='%d'></p>"
+#else
     "<input type='number' id='ll' name='ll' value='%d'></p>"
+#endif
 
     "<p><b>Sync Word</b><br>"
     "<input type='text' id='lw' name='lw' value='0x%02X'></p>"
@@ -222,6 +235,10 @@ const char config_lora_body[] = body_header
 
     "<p><b>Only known</b><br>"
     "<input type='checkbox' id='ok' name='ok' %s></p>"
+#if defined(LORA_RADIO_SX1262)
+    "<p><b>RX boosted gain</b><br>"
+    "<input type='checkbox' id='bg' name='bg' %s> Higher RX current consumption</p>"
+#endif
 
     "<br><button name='save' type='submit' class='button bgrn'>Save</button>"
     "</form>"

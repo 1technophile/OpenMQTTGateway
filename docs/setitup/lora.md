@@ -7,3 +7,6 @@ An ESP32 board with a LoRa module.
 Ideally a TTGO board with LoRa module included.
 
 With this kind of board there is no hardware modification needed.
+
+For Heltec WiFi LoRa 32 V4.3 (SX1262, KCT8103L), build with `pio run -e heltec-wifi-lora-32-v4`.
+This profile excludes V4.2 (GC1109) and V4 R8.
