@@ -263,20 +263,33 @@ boolean _WiPhonetoX(byte* packet, JsonObject& LORAdata) {
 /*
 Create WiPhone packet from JSON
  */
-boolean _MQTTtoWiPhone(JsonObject& LORAdata) {
-  // Prepare a LoRa packet to send to the WiPhone
-  wiphone_message wiphonemsg;
-  wiphonemsg.rh_to = 0xff;
-  wiphonemsg.rh_from = 0xff;
-  wiphonemsg.rh_id = 0x00;
-  wiphonemsg.rh_flags = 0x00;
+static bool parseWiPhoneId(const char* text, uint32_t& id) {
+  if (!text) return false;
+  if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) text += 2;
+  const size_t digits = strspn(text, "0123456789abcdefABCDEF");
+  if (!digits || digits > 6 || text[digits]) return false;
+  id = strtoul(text, nullptr, 16);
+  return true;
+}
 
-  wiphonemsg.magic = WIPHONE_MESSAGE_MAGIC;
-  wiphonemsg.from = strtol(LORAdata["from"], NULL, 16);
-  wiphonemsg.to = strtol(LORAdata["to"], NULL, 16);
+static bool _MQTTtoWiPhone(JsonObject& LORAdata) {
+  uint32_t from, to;
   const char* message = LORAdata["message"];
-  strlcpy(wiphonemsg.message, message, WIPHONE_MAX_MESSAGE_LEN);
-  LoRa.write((uint8_t*)&wiphonemsg, strlen(message) + WIPHONE_MESSAGE_MIN_LEN + 1);
+  if (!parseWiPhoneId(LORAdata["from"], from) || !parseWiPhoneId(LORAdata["to"], to) ||
+      !message || strlen(message) >= WIPHONE_MAX_MESSAGE_LEN) {
+    THEENGS_LOG_ERROR(F("Invalid WiPhone address or message" CR));
+    return false;
+  }
+
+  wiphone_message packet = {};
+  packet.rh_to = 0xff;
+  packet.rh_from = 0xff;
+  packet.magic = WIPHONE_MESSAGE_MAGIC;
+  packet.from = from;
+  packet.to = to;
+  const size_t size = strlcpy(packet.message, message, sizeof(packet.message)) + 1;
+  LoRa.beginPacket();
+  LoRa.write((uint8_t*)&packet, WIPHONE_MESSAGE_MIN_LEN + size);
   return true;
 }
 
@@ -534,16 +547,17 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
     LORAConfig_fromJson(LORAdata);
     LORAConfig_apply();
     if (message || hex) {
-      LoRa.beginPacket();
       uint8_t deviceId = _determineDevice(LORAdata);
       if (deviceId == WIPHONE) {
-        _MQTTtoWiPhone(LORAdata);
+        if (!_MQTTtoWiPhone(LORAdata)) return;
       } else if (hex) {
+        LoRa.beginPacket();
         // We have hex data: create convert to binary
         byte raw[strlen(hex) / 2];
         TheengsUtils::_hexToRaw(hex, raw, sizeof(raw));
         LoRa.write((uint8_t*)raw, sizeof(raw));
       } else {
+        LoRa.beginPacket();
         // ascii payload
         LoRa.print(message);
       }
