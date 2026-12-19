@@ -525,9 +525,17 @@ void LORAtoX() {
   }
 }
 
+// cmpToMainTopic accepts prefixes for fully qualified topics. LoRa commands
+// must match exactly so that /config cannot also trigger a transmission.
+static bool matchesLoRaTopic(const char* topic, const char* command) {
+  if (strcmp(topic, command) == 0) return true;
+  return strlen(topic) == strlen(mqtt_topic) + strlen(gateway_name) + strlen(command) &&
+         cmpToMainTopic(topic, command);
+}
+
 #  if jsonReceiving
 void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decoding
-  if (cmpToMainTopic(topicOri, subjectMQTTtoLORA)) {
+  if (matchesLoRaTopic(topicOri, subjectMQTTtoLORA)) {
     THEENGS_LOG_TRACE(F("MQTTtoLORA json" CR));
     const char* message = LORAdata["message"];
     const char* hex = LORAdata["hex"];
@@ -557,7 +565,7 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
       THEENGS_LOG_ERROR(F("MQTTtoLORA Fail json" CR));
     }
   }
-  if (cmpToMainTopic(topicOri, subjectMQTTtoLORAset)) {
+  if (matchesLoRaTopic(topicOri, subjectMQTTtoLORAset)) {
     THEENGS_LOG_TRACE(F("MQTTtoLORA json set" CR));
     /*
      * Configuration modifications priorities:
@@ -582,7 +590,7 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
 #  endif
 #  if simpleReceiving
 void XtoLORA(const char* topicOri, const char* LORAarray) { // json object decoding
-  if (cmpToMainTopic(topicOri, subjectMQTTtoLORA)) {
+  if (matchesLoRaTopic(topicOri, subjectMQTTtoLORA)) {
     LoRa.beginPacket();
     LoRa.print(LORAarray);
     LoRa.endPacket();
