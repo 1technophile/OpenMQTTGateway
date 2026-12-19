@@ -69,6 +69,8 @@ void buildTopicFromId(JsonObject&, const char*) {}
 bool cmpToMainTopic(const char* topic, const char* expected) {
   return std::strcmp(topic, expected) == 0;
 }
+uint32_t fakeMillis = 0;
+uint32_t millis() { return fakeMillis; }
 #include "gatewayLORA.cpp"
 
 struct TestServer {
@@ -274,8 +276,31 @@ int main() {
   assert(LoRa.txPower == 14);
 #endif
   preferences.failWrite = false;
-  assert(command(R"({"syncword":18})") && LORAConfig.syncWord == 18);
+  assert(command(R"({"syncword":18})") && LORAConfig.syncWord == 0x18);
+  assert(command(R"({"syncword":"0x12"})") && LORAConfig.syncWord == 0x12);
   assert(command(R"({"load":true})") && LORAConfig.syncWord == 0xAB);
+#if defined(LORA_RADIO_SX1262)
+  fake_radiolib::receiveResult = -70;
+  fake_radiolib::deliver({65});
+  LORAtoX();
+  assert(!OMGLoRaRadio.ready());
+  fakeMillis = 30000;
+  LORAtoX();
+  const int attempts = fake_radiolib::receiveCalls;
+  fake_radiolib::receiveResult = 0;
+  fakeMillis = 59999;
+  LORAtoX();
+  assert(!OMGLoRaRadio.ready() && fake_radiolib::receiveCalls == attempts);
+  fakeMillis = 60000;
+  LORAtoX();
+  assert(OMGLoRaRadio.ready() && fake_radiolib::syncWord == 0xAB);
+  fake_radiolib::receiveResult = -70;
+  fake_radiolib::deliver({66});
+  LORAtoX();
+  fake_radiolib::receiveResult = 0;
+  assert(!OMGLoRaRadio.ready() && command(R"({"init":true})"));
+  assert(OMGLoRaRadio.ready() && fake_radiolib::syncWord == LORA_SYNC_WORD);
+#endif
   std::cout << "LoRa production JSON/NVS/state tests passed\n";
   std::cout << "LoRa production WebUI handler/chunk tests passed (" << OMGLoRaRadio.family() << ")\n";
 }

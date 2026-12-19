@@ -40,7 +40,9 @@ inline bool LORAConfig_fromJson(JsonObject data, LORAConfig_s& cfg) {
 
   if (data.containsKey("syncword")) {
     if (data["syncword"].is<uint8_t>()) {
-      cfg.syncWord = data["syncword"].as<uint8_t>();
+      // Legacy MQTT commands interpret decimal digits as hex, even for JSON numbers.
+      const String digits = data["syncword"].as<String>();
+      cfg.syncWord = static_cast<uint8_t>(strtol(digits.c_str(), nullptr, 16));
     } else {
       const char* hex = data["syncword"].as<const char*>();
       if (!hex) return false;

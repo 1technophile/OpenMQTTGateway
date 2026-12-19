@@ -390,7 +390,9 @@ bool LORAConfig_update(JsonObject& LORAdata) {
     return false;
   }
 
-  if (!LORAConfig_fromJson(LORAdata, candidate) || !OMGLoRaRadio.apply(candidate)) {
+  if (!LORAConfig_fromJson(LORAdata, candidate)) return false;
+  const bool applied = OMGLoRaRadio.ready() ? OMGLoRaRadio.apply(candidate) : OMGLoRaRadio.begin(candidate);
+  if (!applied) {
     THEENGS_LOG_ERROR(F("[LORA] Configuration rejected" CR));
     return false;
   }
@@ -431,6 +433,19 @@ void setupLORA() {
 }
 
 void LORAtoX() {
+#  if defined(LORA_RADIO_SX1262)
+  // A transient failure when rearming RX must not disable reception until reboot.
+  if (!OMGLoRaRadio.ready()) {
+    static uint32_t lastRetry = 0;
+    const uint32_t now = millis();
+    if (now - lastRetry < 30000UL) return;
+    lastRetry = now;
+    if (!OMGLoRaRadio.begin(LORAConfig)) {
+      THEENGS_LOG_ERROR(F("[LORA] RX recovery failed: %d" CR), OMGLoRaRadio.lastError());
+    }
+    return;
+  }
+#  endif
   uint8_t packet[256] = {};
   size_t packetSize = 0;
   LoRaPacketMetrics metrics;

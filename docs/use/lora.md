@@ -50,8 +50,9 @@ output power. Supported V4.3 `signalbandwidth` values in Hz are 7800, 10400,
 15500, 15600, 20800, 31250, 41700, 62500, 125000, 250000 and 500000.
 The values 15500 and 15600 select the same bandwidth.
 
-Use a hexadecimal string such as `"0x12"` or a numeric byte such as `18`
-for `syncword`. Use JSON booleans for `enablecrc`, `invertiq` and `onlyknown`.
+Use a hexadecimal string such as `"0x12"` for `syncword`. For compatibility,
+the gateway also reads the digits of a JSON integer as hexadecimal, so
+`18` means `0x18`. Use JSON booleans for `enablecrc`, `invertiq` and `onlyknown`.
 
 The gateway checks the payload before applying settings from a transmit
 command. If saving fails, it reports an error and attempts to restore the
