@@ -333,6 +333,19 @@ void LORAConfig_apply() {
   LORAConfig.invertIQ ? LoRa.enableInvertIQ() : LoRa.disableInvertIQ();
 }
 
+// MQTT uses integers and the WebUI submits decimal strings. Ignore invalid
+// fields before Config_update so the saved values agree with the radio.
+static void checkLoRaRange(JsonObject& data, const char* key, long minimum, long maximum) {
+  if (!data.containsKey(key)) return;
+  const char* text = data[key].as<const char*>();
+  if (text ? (!*text || text[strspn(text, "0123456789")]) : !data[key].is<long>()) {
+    data.remove(key);
+    return;
+  }
+  const long value = text ? strtol(text, nullptr, 10) : data[key].as<long>();
+  if (value < minimum || value > maximum) data.remove(key);
+}
+
 void LORAConfig_fromJson(JsonObject& LORAdata) {
   // Reject a frequency outside the SX127x range (empty or non-numeric values convert to 0)
   if (LORAdata.containsKey("frequency")) {
@@ -354,6 +367,20 @@ void LORAConfig_fromJson(JsonObject& LORAdata) {
   Config_update(LORAdata, "txpower", LORAConfig.txPower);
   // Clamp TX power to the PA_BOOST range, also fixes 0 or 1 dBm stored by older versions
   LORAConfig.txPower = constrain(LORAConfig.txPower, LORA_TX_POWER_MIN, LORA_TX_POWER_MAX);
+  checkLoRaRange(LORAdata, "spreadingfactor", 7, 12);
+  checkLoRaRange(LORAdata, "codingrate", 5, 8);
+  checkLoRaRange(LORAdata, "preamblelength", 6, 65535);
+  checkLoRaRange(LORAdata, "signalbandwidth", 7800, 500000);
+  if (LORAdata.containsKey("signalbandwidth")) {
+    const long bandwidth = LORAdata["signalbandwidth"].as<long>();
+    if (bandwidth == 15500) {
+      LORAdata["signalbandwidth"] = 15600; // Legacy spelling of 15.6 kHz
+    } else if (bandwidth != 7800 && bandwidth != 10400 && bandwidth != 15600 &&
+               bandwidth != 20800 && bandwidth != 31250 && bandwidth != 41700 &&
+               bandwidth != 62500 && bandwidth != 125000 && bandwidth != 250000 && bandwidth != 500000) {
+      LORAdata.remove("signalbandwidth");
+    }
+  }
   Config_update(LORAdata, "spreadingfactor", LORAConfig.spreadingFactor);
   Config_update(LORAdata, "signalbandwidth", LORAConfig.signalBandwidth);
   Config_update(LORAdata, "codingrate", LORAConfig.codingRateDenominator);
