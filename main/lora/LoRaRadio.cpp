@@ -1,9 +1,12 @@
-#ifdef ZgatewayLORA
+#ifdef ARDUINO
+#  include "User_config.h"
+#endif
 
-#  include "LoRaRadio.h"
+#ifdef ZgatewayLORA
 
 #  include <SPI.h>
 
+#  include "LoRaRadio.h"
 #  include "LoRaRadioPins.h"
 
 #  if defined(LORA_RADIO_SX1262)
@@ -48,40 +51,38 @@ public:
 HeltecSX1262 radio(&radioModule);
 
 #    if defined(LORA_KCT8103L)
-void frontEndOff() {
+void initFrontEnd() {
   pinMode(LORA_PA_CTX, OUTPUT);
-  digitalWrite(LORA_PA_CTX, LOW);
   pinMode(LORA_PA_CSD, OUTPUT);
-  digitalWrite(LORA_PA_CSD, LOW);
   pinMode(LORA_PA_POWER, OUTPUT);
+}
+
+void frontEndOff() {
+  digitalWrite(LORA_PA_CTX, LOW);
+  digitalWrite(LORA_PA_CSD, LOW);
   digitalWrite(LORA_PA_POWER, LOW);
 }
 
 void frontEndReceive() {
-  pinMode(LORA_PA_POWER, OUTPUT);
   digitalWrite(LORA_PA_POWER, HIGH);
   delay(1);
-  pinMode(LORA_PA_CSD, OUTPUT);
   digitalWrite(LORA_PA_CSD, HIGH);
   delay(1);
-  pinMode(LORA_PA_CTX, OUTPUT);
   digitalWrite(LORA_PA_CTX, LORA_RX_LNA);
   delay(1);
 }
 
 void frontEndTransmit() {
-  pinMode(LORA_PA_POWER, OUTPUT);
   digitalWrite(LORA_PA_POWER, HIGH);
   delay(1);
-  pinMode(LORA_PA_CSD, OUTPUT);
   digitalWrite(LORA_PA_CSD, HIGH);
   delay(1);
-  pinMode(LORA_PA_CTX, OUTPUT);
   digitalWrite(LORA_PA_CTX, HIGH);
   delay(2);
 }
 
 #    else
+void initFrontEnd() {}
 void frontEndOff() {}
 void frontEndReceive() {}
 void frontEndTransmit() {}
@@ -112,6 +113,7 @@ bool LoRaRadio::begin(const LORAConfig_s& config) {
 
 #  if defined(LORA_RADIO_SX1262)
   packetReceived = false;
+  initFrontEnd();
   frontEndOff();
 #    ifndef LORA_TCXO_VOLTAGE
 #      define LORA_TCXO_VOLTAGE 1.8f
@@ -242,12 +244,11 @@ bool LoRaRadio::receive(uint8_t* payload, size_t capacity, size_t& length, LoRaP
   metrics.rssi = radio.getRSSI();
   metrics.snr = radio.getSNR();
   metrics.frequencyError = radio.getFrequencyError();
-  const bool resumed = startReceive();
+  startReceive();
   if (state != RADIOLIB_ERR_NONE) {
     setError(state);
     return false;
   }
-  if (!resumed) return false;
   length = packetLength;
   return true;
 #  else
@@ -292,12 +293,12 @@ bool LoRaRadio::transmit(const uint8_t* payload, size_t length) {
   packetReceived = false;
   frontEndTransmit();
   const int16_t state = radio.transmit(payload, length);
-  const bool resumed = startReceive();
+  startReceive();
   if (state != RADIOLIB_ERR_NONE) {
     setError(state);
     return false;
   }
-  return resumed;
+  return true;
 #  else
   if (!LoRa.beginPacket()) {
     startReceive();

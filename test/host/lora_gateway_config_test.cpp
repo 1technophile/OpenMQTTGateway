@@ -164,6 +164,13 @@ int main() {
   assert(!stored.containsKey("rxboostedgain"));
 #endif
 
+  assert(command(R"({"spreadingfactor":11,"signalbandwidth":15500,"codingrate":7})"));
+  handleLA();
+  assert(server.page.find("selected value='11'") != std::string::npos);
+  assert(server.page.find("selected value='15600'") != std::string::npos);
+  assert(server.page.find("selected value='7'>4/7") != std::string::npos);
+  assert(command(R"({"spreadingfactor":7,"signalbandwidth":125000,"codingrate":5})"));
+
   // Render the actual firmware handler and exercise checked/unchecked saves.
   handleLA();
   assert(server.page.find("name='save'") != std::string::npos);
@@ -276,14 +283,18 @@ int main() {
   assert(LoRa.txPower == 14);
 #endif
   preferences.failWrite = false;
+  assert(command(R"({"syncword":255})") && LORAConfig.syncWord == 0x55);
   assert(command(R"({"syncword":18})") && LORAConfig.syncWord == 0x18);
   assert(command(R"({"syncword":"0x12"})") && LORAConfig.syncWord == 0x12);
   assert(command(R"({"load":true})") && LORAConfig.syncWord == 0xAB);
 #if defined(LORA_RADIO_SX1262)
   fake_radiolib::receiveResult = -70;
+  publishedState.clear();
   fake_radiolib::deliver({65});
   LORAtoX();
   assert(!OMGLoRaRadio.ready());
+  assert(!deserializeJson(stored, publishedState));
+  assert(stored["message"] == "A" && stored["packetSize"] == 1);
   fakeMillis = 30000;
   LORAtoX();
   const int attempts = fake_radiolib::receiveCalls;
@@ -295,11 +306,20 @@ int main() {
   LORAtoX();
   assert(OMGLoRaRadio.ready() && fake_radiolib::syncWord == 0xAB);
   fake_radiolib::receiveResult = -70;
-  fake_radiolib::deliver({66});
-  LORAtoX();
+  publishedState.clear();
+  assert(!deserializeJson(tx, R"({"message":"abc"})"));
+  data = tx.as<JsonObject>();
+  XtoLORA(subjectMQTTtoLORA, data);
+  assert(fake_radiolib::transmitted == std::vector<uint8_t>({'a', 'b', 'c'}));
+  assert(!deserializeJson(stored, publishedState));
+  assert(stored["message"] == "abc" && stored["origin"] == subjectGTWLORAtoMQTT);
   fake_radiolib::receiveResult = 0;
   assert(!OMGLoRaRadio.ready() && command(R"({"init":true})"));
   assert(OMGLoRaRadio.ready() && fake_radiolib::syncWord == LORA_SYNC_WORD);
+  publishedState.clear();
+  fake_radiolib::transmitResult = -71;
+  XtoLORA(subjectMQTTtoLORA, data);
+  assert(publishedState.empty() && OMGLoRaRadio.ready());
 #endif
   std::cout << "LoRa production JSON/NVS/state tests passed\n";
   std::cout << "LoRa production WebUI handler/chunk tests passed (" << OMGLoRaRadio.family() << ")\n";

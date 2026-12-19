@@ -29,6 +29,9 @@ int main() {
 
 #if defined(LORA_RADIO_SX1262)
   assert(std::strcmp(radio.family(), "SX1262") == 0);
+  const std::vector<std::pair<int, int>> expectedModes = {
+      {LORA_PA_CTX, OUTPUT}, {LORA_PA_CSD, OUTPUT}, {LORA_PA_POWER, OUTPUT}};
+  assert(fake_arduino::pinModes == expectedModes);
   assert(fake_radiolib::frequency == 868.0f);
   assert(fake_radiolib::outputPower == 1);
   assert(fake_radiolib::dio2RfSwitch);
@@ -97,6 +100,7 @@ int main() {
   const std::vector<std::pair<int, int>> expectedFrontEndWrites = {
       {7, HIGH}, {2, HIGH}, {5, HIGH}, {7, HIGH}, {2, HIGH}, {5, LOW}};
   assert(fake_arduino::digitalWrites == expectedFrontEndWrites);
+  assert(fake_arduino::pinModes.empty());
   assert(fake_radiolib::receiveRegister == 0xA5);
 #else
   assert(LoRa.transmitted == std::vector<uint8_t>({0x10, 0x20, 0x30}));
@@ -158,7 +162,7 @@ int main() {
   assert(radio.begin(config));
   fake_radiolib::registerReadResult = -68;
   const int writesBeforeFailure = fake_radiolib::registerWrites;
-  assert(!radio.transmit(outgoing, sizeof(outgoing)));
+  assert(radio.transmit(outgoing, sizeof(outgoing)));
   assert(!radio.ready());
   assert(radio.lastError() == -68);
   assert(fake_radiolib::registerWrites == writesBeforeFailure);
@@ -170,7 +174,7 @@ int main() {
   fake_radiolib::registerWriteResult = 0;
   assert(radio.begin(config));
   fake_radiolib::receiveResult = -70;
-  assert(!radio.transmit(outgoing, sizeof(outgoing)));
+  assert(radio.transmit(outgoing, sizeof(outgoing)));
   assert(!radio.ready());
   assert(radio.lastError() == -70);
 #else

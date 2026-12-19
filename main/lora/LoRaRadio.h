@@ -15,6 +15,7 @@ class LoRaRadio {
 public:
   bool begin(const LORAConfig_s& config);
   bool apply(const LORAConfig_s& config);
+  // Packet success is independent of rearming RX. Check ready() for recovery.
   bool receive(uint8_t* payload, size_t capacity, size_t& length, LoRaPacketMetrics& metrics);
   bool transmit(const uint8_t* payload, size_t length);
 

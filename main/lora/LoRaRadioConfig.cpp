@@ -1,15 +1,20 @@
+#ifdef ARDUINO
+#  include "User_config.h"
+#endif
+
 #include "LoRaRadioConfig.h"
 
-#include <cstddef>
-#include <initializer_list>
+#if defined(LORA_RADIO_SX1262)
+#  include <cstddef>
+#  include <initializer_list>
 
 bool validateSX1262Config(const LORAConfig_s& config) {
   bool supportedBandwidth = false;
   for (const int32_t bandwidth : {7800, 10400, 15500, 15600, 20800, 31250, 41700, 62500, 125000, 250000, 500000}) {
     if (config.signalBandwidth == bandwidth) supportedBandwidth = true;
   }
-  return config.frequency >= kV4MinFrequency && config.frequency <= kV4MaxFrequency &&
-         config.txPower >= kV4MinPower && config.txPower <= kV4MaxPower &&
+  return config.frequency >= LORA_FREQUENCY_MIN && config.frequency <= LORA_FREQUENCY_MAX &&
+         config.txPower >= LORA_TX_POWER_MIN && config.txPower <= LORA_TX_POWER_MAX &&
          config.spreadingFactor >= 5 && config.spreadingFactor <= 12 &&
          supportedBandwidth &&
          config.codingRateDenominator >= 5 && config.codingRateDenominator <= 8 &&
@@ -37,3 +42,5 @@ int8_t heltecV4RadioOutputPower(int requestedPower) {
   if (converted > 22) converted = 22;
   return static_cast<int8_t>(converted);
 }
+
+#endif

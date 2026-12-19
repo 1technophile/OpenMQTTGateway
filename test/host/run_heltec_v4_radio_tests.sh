@@ -18,10 +18,14 @@ run_test() {
   "$build_dir/$name"
 }
 
-run_test heltec_v4_radio_config_test main/lora/LoRaRadioConfig.cpp
+run_test heltec_v4_radio_config_test -DLORA_RADIO_SX1262 main/lora/LoRaRadioConfig.cpp
 run_test lora_payload_codec_test main/lora/LoRaPayloadCodec.cpp
 # Non-LoRa builds must not require either radio library.
 c++ -std=c++17 -Wall -Wextra -Werror -c main/lora/LoRaRadio.cpp -o "$build_dir/disabled.o"
+
+# A user may enable LoRa only in User_config.h, without a build flag.
+echo '#define ZgatewayLORA "LORA"' > "$build_dir/User_config.h"
+run_test lora_radio_facade_test -DARDUINO -iquote "$build_dir" main/lora/LoRaRadio.cpp main/lora/LoRaRadioConfig.cpp
 
 radio=(-DZgatewayLORA main/lora/LoRaRadio.cpp main/lora/LoRaRadioConfig.cpp)
 test_profile() {

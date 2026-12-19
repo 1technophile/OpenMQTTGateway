@@ -35,31 +35,20 @@ void handleLA() {
   sendBodyChunk(config_lora_body, jsonChar, gateway_name,
                 LORA_FREQUENCY_MIN, LORA_FREQUENCY_MAX, static_cast<int>(LORAConfig.frequency),
                 LORA_TX_POWER_MIN, LORA_TX_POWER_MAX, LORAConfig.txPower);
+  const auto sf = [](int value) { return LORAConfig.spreadingFactor == value ? "selected" : ""; };
+  const auto cr = [](int value) { return LORAConfig.codingRateDenominator == value ? "selected" : ""; };
+  const auto bw = [](int value) {
+    const int bandwidth = LORAConfig.signalBandwidth == 15500 ? 15600 : LORAConfig.signalBandwidth;
+    return bandwidth == value ? "selected" : "";
+  };
   sendBodyChunk(config_lora_modulation,
 #if defined(LORA_RADIO_SX1262)
-                LORAConfig.spreadingFactor == 5 ? "selected" : "",
-                LORAConfig.spreadingFactor == 6 ? "selected" : "",
+                sf(5), sf(6),
 #endif
-                LORAConfig.spreadingFactor == 7 ? "selected" : "",
-                LORAConfig.spreadingFactor == 8 ? "selected" : "",
-                LORAConfig.spreadingFactor == 9 ? "selected" : "",
-                LORAConfig.spreadingFactor == 10 ? "selected" : "",
-                LORAConfig.spreadingFactor == 11 ? "selected" : "",
-                LORAConfig.spreadingFactor == 12 ? "selected" : "",
-                LORAConfig.signalBandwidth == 7800 ? "selected" : "",
-                LORAConfig.signalBandwidth == 10400 ? "selected" : "",
-                (LORAConfig.signalBandwidth == 15600 || LORAConfig.signalBandwidth == 15500) ? "selected" : "",
-                LORAConfig.signalBandwidth == 20800 ? "selected" : "",
-                LORAConfig.signalBandwidth == 31250 ? "selected" : "",
-                LORAConfig.signalBandwidth == 41700 ? "selected" : "",
-                LORAConfig.signalBandwidth == 62500 ? "selected" : "",
-                LORAConfig.signalBandwidth == 125000 ? "selected" : "",
-                LORAConfig.signalBandwidth == 250000 ? "selected" : "",
-                LORAConfig.signalBandwidth == 500000 ? "selected" : "",
-                LORAConfig.codingRateDenominator == 5 ? "selected" : "",
-                LORAConfig.codingRateDenominator == 6 ? "selected" : "",
-                LORAConfig.codingRateDenominator == 7 ? "selected" : "",
-                LORAConfig.codingRateDenominator == 8 ? "selected" : "",
+                sf(7), sf(8), sf(9), sf(10), sf(11), sf(12),
+                bw(7800), bw(10400), bw(15600), bw(20800), bw(31250),
+                bw(41700), bw(62500), bw(125000), bw(250000), bw(500000),
+                cr(5), cr(6), cr(7), cr(8),
                 LORAConfig.preambleLength,
                 LORAConfig.syncWord,
                 LORAConfig.crc ? "checked" : "",

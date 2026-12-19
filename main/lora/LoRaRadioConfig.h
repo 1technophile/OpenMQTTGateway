@@ -4,15 +4,11 @@
 #include <cstdint>
 
 // SX1262 limits refer to the Heltec V4.3 connector, SX127x to PA_BOOST.
-constexpr int kV4MinFrequency = 863000000;
-constexpr int kV4MaxFrequency = 928000000;
-constexpr int kV4MinPower = 4;
-constexpr int kV4MaxPower = 28;
 #if defined(LORA_RADIO_SX1262)
-constexpr int LORA_FREQUENCY_MIN = kV4MinFrequency;
-constexpr int LORA_FREQUENCY_MAX = kV4MaxFrequency;
-constexpr int LORA_TX_POWER_MIN = kV4MinPower;
-constexpr int LORA_TX_POWER_MAX = kV4MaxPower;
+constexpr int LORA_FREQUENCY_MIN = 863000000;
+constexpr int LORA_FREQUENCY_MAX = 928000000;
+constexpr int LORA_TX_POWER_MIN = 4;
+constexpr int LORA_TX_POWER_MAX = 28;
 #else
 constexpr int LORA_FREQUENCY_MIN = 137000000;
 constexpr int LORA_FREQUENCY_MAX = 1020000000;
@@ -34,7 +30,9 @@ struct LORAConfig_s {
   bool rxBoostedGain = false;
 };
 
+#if defined(LORA_RADIO_SX1262)
 int8_t heltecV4RadioOutputPower(int requestedPower);
 bool validateSX1262Config(const LORAConfig_s& config);
+#endif
 
 #endif
