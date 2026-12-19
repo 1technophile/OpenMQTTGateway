@@ -1,3 +1,6 @@
+---
+description: "Electronic parts for building an OpenMQTTGateway: RF transmitters and receivers, IR LEDs, LoRa and BLE modules, sensors and relays."
+---
 # Parts
 Depending on the gateway you would like to setup and your board, you may need extra parts/module to add.
 

@@ -71,6 +71,7 @@ static const char* const availableHASSClasses[] = {
     HASS_CLASS_MOTION,
     HASS_CLASS_MOVING,
     HASS_CLASS_OCCUPANCY,
+    HASS_CLASS_OPENING,
     HASS_CLASS_PM1,
     HASS_CLASS_PM10,
     HASS_CLASS_PM25,
@@ -186,7 +187,7 @@ void createDiscoveryFromList(const char* mac,
   for (int i = 0; i < sensorCount; i++) {
     String unique_id;
     if (gateway_entity) {
-      unique_id = getUniqueId(sensorList[i][2] ? sensorList[i][2] : sensorList[i][1], "");
+      unique_id = getUniqueId(sensorList[i][2] && sensorList[i][2][0] ? sensorList[i][2] : sensorList[i][1], "");
     } else if (mac) {
       unique_id = String(mac) + "-" + sensorList[i][1];
     } else {
@@ -850,6 +851,17 @@ void pubMqttDiscovery() {
 
   createDiscoveryFromList(nullptr, LM75sensor, 1, nullptr, nullptr, nullptr,
                           true, LM75TOPIC, will_Topic, nullptr);
+#  endif
+
+#  ifdef ZsensorSHT3x
+#    include "config_SHT3x.h"
+  const char* SHT3xsensor[][13] = {
+      {HASS_TYPE_SENSOR, "SHT3x: Temperature", "sht3x-temp", HASS_CLASS_TEMPERATURE, jsonTempc, "", "", HASS_UNIT_CELSIUS, stateClassMeasurement, nullptr, nullptr, nullptr, nullptr},
+      {HASS_TYPE_SENSOR, "SHT3x: Humidity", "sht3x-hum", HASS_CLASS_HUMIDITY, jsonHum, "", "", HASS_UNIT_PERCENT, stateClassMeasurement, nullptr, nullptr, nullptr, nullptr}};
+
+  THEENGS_LOG_TRACE(F("SHT3xDiscovery" CR));
+  createDiscoveryFromList(nullptr, SHT3xsensor, 2, nullptr, nullptr, nullptr,
+                          true, SHT3xTOPIC, will_Topic, nullptr);
 #  endif
 
 #  ifdef ZsensorAHTx0

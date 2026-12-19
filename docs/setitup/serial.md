@@ -1,3 +1,6 @@
+---
+description: Wire an RS232 or serial device to an ESP32 or ESP8266 with a MAX232 module for the OpenMQTTGateway serial gateway.
+---
 # Serial/RS232 gateway
 ## Compatible parts
 |Module|Purpose|Where to Buy|

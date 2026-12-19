@@ -1,3 +1,6 @@
+---
+description: "Wire relays, PWM outputs and other actuators to an ESP32 or ESP8266 running OpenMQTTGateway: pinout and power supply."
+---
 # Actuators
 ## Compatible parts 
 |Module|Purpose|

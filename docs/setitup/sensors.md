@@ -1,3 +1,6 @@
+---
+description: "Wire sensors to OpenMQTTGateway: BME280, DHT, DS18B20, HC-SR501, INA226 and others, with pinout and supply voltage for ESP32 and ESP8266."
+---
 # Sensors
 ## Compatible sensors
 |Module|Purpose|
@@ -10,6 +13,7 @@
 |BMP280|Temperature, Pressure|
 |C-37, YL-83, HM-RD|Leak, Water|
 |HTU21|Temperature, Humidity|
+|SHT3x (SHT30, SHT31, SHT35)|Temperature, Humidity|
 |GPIO Input|Inputs|
 |GPIO KeyCode|Keycode|
 |INA226|Current, Voltage|
@@ -30,6 +34,8 @@
 |HC-SR501/HC-SR505|7|D5|5|
 |HTU21 SDA|A4|D2|21|
 |HTU21 SCL|A5|D1|22|
+|SHT3x SDA|-|D2|21|
+|SHT3x SCL|-|D1|22|
 |INA226 SDA|A4|D2|21|
 |INA226 SCL|A5|D1|22|
 |MQ02 |A0 + D4|A0 + D4|A0 + D4|

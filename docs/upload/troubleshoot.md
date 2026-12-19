@@ -1,3 +1,6 @@
+---
+description: "Fix common OpenMQTTGateway build, upload and connection problems: compilation errors, boot loops, WiFi and MQTT broker issues."
+---
 # Troubleshooting
 
 ## Compilation/build error

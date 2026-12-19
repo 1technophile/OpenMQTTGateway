@@ -356,6 +356,7 @@ extern ss_cnt_parameters cnt_parameters_array[];
 //#define ZgatewaySRFB   "SRFB"     //                          Sonoff RF Bridge
 //#define Zgateway2G     "2G"       //ESP8266, Arduino, ESP32
 //#define ZgatewayRFM69  "RFM69"    //ESP8266, Arduino, ESP32
+//#define ZgatewayCONNEX "CONNEX"   //                  ESP32  Dimplex Connex heaters (nRF24L01)
 //#define ZactuatorONOFF "ONOFF"    //ESP8266, Arduino, ESP32,  Sonoff RF Bridge
 //#define ZsensorINA226  "INA226"   //ESP8266, Arduino, ESP32
 //#define ZsensorHCSR04  "HCSR04"   //ESP8266, Arduino, ESP32
@@ -367,6 +368,7 @@ extern ss_cnt_parameters cnt_parameters_array[];
 //#define ZsensorTSL2561 "TSL2561"  //ESP8266, Arduino, ESP32
 //#define ZsensorBME280  "BME280"   //ESP8266, Arduino, ESP32
 //#define ZsensorHTU21   "HTU21"    //ESP8266, Arduino, ESP32
+//#define ZsensorSHT3x   "SHT3x"    //ESP8266, ESP32
 //#define ZsensorLM75   "LM75"    //ESP8266, Arduino, ESP32
 //#define ZsensorDHT     "DHT"      //ESP8266, Arduino, ESP32,  Sonoff RF Bridge
 //#define ZsensorDS1820  "DS1820"   //ESP8266, Arduino, ESP32
@@ -558,6 +560,14 @@ extern ss_cnt_parameters cnt_parameters_array[];
 #  ifndef SERIAL_BAUD
 #    define SERIAL_BAUD 115200
 #  endif
+#endif
+// Native USB CDC (HWCDC) only: TX ring size and write timeout of the serial log.
+// A 0 timeout drops log output instead of blocking when the host does not read the port.
+#ifndef SERIAL_TX_BUFFER_SIZE
+#  define SERIAL_TX_BUFFER_SIZE 1024
+#endif
+#ifndef SERIAL_TX_TIMEOUT_MS
+#  define SERIAL_TX_TIMEOUT_MS 0
 #endif
 /*--------------MQTT general topics-----------------*/
 // global MQTT subject listened by the gateway to execute commands (send RF, IR or others)

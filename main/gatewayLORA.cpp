@@ -29,23 +29,19 @@
 
 #ifdef ZgatewayLORA
 #  include <TheengsUtils.h>
-#  include <Wire.h>
 
 #  include "TheengsCommon.h"
 #  include "config_LORA.h"
-#  include "config_mqttDiscovery.h"
 #  include "lora/LoRaPayloadCodec.h"
 #  include "lora/LoRaRadio.h"
+#  include "lora/LoRaSettings.h"
 
 #  define WIPHONE_MESSAGE_MAGIC   0x6c6d
-#  define WIPHONE_MESSAGE_MIN_LEN sizeof(wiphone_message) - WIPHONE_MAX_MESSAGE_LEN
+#  define WIPHONE_MESSAGE_MIN_LEN (sizeof(wiphone_message) - WIPHONE_MAX_MESSAGE_LEN)
 #  define WIPHONE_MAX_MESSAGE_LEN 230
 
 LORAConfig_s LORAConfig;
 
-bool LORAConfig_fromJson(JsonObject& LORAdata, LORAConfig_s& candidate);
-void LORAConfig_fromJson(JsonObject& LORAdata);
-bool LORAConfig_apply(const LORAConfig_s& candidate);
 String stateLORAMeasures();
 
 #  ifdef ZmqttDiscovery
@@ -212,7 +208,7 @@ typedef enum LORA_ID_NUM LORA_ID_NUM;
 /*
 Try and determine device given the payload
  */
-uint8_t _determineDevice(byte* packet, int packetSize) {
+uint8_t _determineDevice(byte* packet, size_t packetSize) {
   // Check WiPhone header
   if (packetSize >= WIPHONE_MESSAGE_MIN_LEN && ((wiphone_message*)packet)->magic == WIPHONE_MESSAGE_MAGIC)
     return WIPHONE;
@@ -282,8 +278,10 @@ boolean _MQTTtoWiPhone(JsonObject& LORAdata, uint8_t* packet, size_t capacity, s
   }
   wiphonemsg.from = strtol(from, NULL, 16);
   wiphonemsg.to = strtol(to, NULL, 16);
-  strlcpy(wiphonemsg.message, message, WIPHONE_MAX_MESSAGE_LEN);
-  packetLength = strlen(wiphonemsg.message) + WIPHONE_MESSAGE_MIN_LEN + 1;
+  const size_t length = strlen(message);
+  if (length >= sizeof(wiphonemsg.message)) return false;
+  memcpy(wiphonemsg.message, message, length + 1);
+  packetLength = WIPHONE_MESSAGE_MIN_LEN + length + 1;
   if (packetLength > capacity || packetLength > 255) {
     packetLength = 0;
     return false;
@@ -299,7 +297,7 @@ bool buildLoRaPayload(JsonObject& LORAdata, uint8_t* packet, size_t capacity, si
   }
 
   const char* hex = LORAdata["hex"];
-  if (hex != nullptr) return decodeLoRaHex(hex, packet, capacity, packetLength);
+  if (LORAdata.containsKey("hex")) return decodeLoRaHex(hex, packet, capacity, packetLength);
 
   const char* message = LORAdata["message"];
   return copyLoRaText(message, packet, capacity, packetLength);
@@ -325,13 +323,13 @@ void LORAConfig_init() {
 
 bool LORAConfig_load(LORAConfig_s& candidate) {
   StaticJsonDocument<JSON_MSG_BUFFER> jsonBuffer;
-  preferences.begin(Gateway_Short_Name, true);
+  if (!preferences.begin(Gateway_Short_Name, true)) return false;
   if (!preferences.isKey("LORAConfig")) {
     preferences.end();
     THEENGS_LOG_NOTICE(F("LORA Config not found" CR));
     return true;
   }
-  const String storedConfig = preferences.getString("LORAConfig", "{}");
+  const String storedConfig = preferences.getString("LORAConfig", "");
   preferences.end();
 
   auto error = deserializeJson(jsonBuffer, storedConfig);
@@ -339,8 +337,8 @@ bool LORAConfig_load(LORAConfig_s& candidate) {
     THEENGS_LOG_ERROR(F("LORA Config deserialization failed: %s, buffer capacity: %u" CR), error.c_str(), jsonBuffer.capacity());
     return false;
   }
-  if (jsonBuffer.isNull()) {
-    THEENGS_LOG_WARNING(F("LORA Config is null" CR));
+  if (!jsonBuffer.is<JsonObject>()) {
+    THEENGS_LOG_WARNING(F("Expected a LoRa settings object" CR));
     return false;
   }
   JsonObject jo = jsonBuffer.as<JsonObject>();
@@ -354,93 +352,21 @@ bool LORAConfig_load(LORAConfig_s& candidate) {
   return true;
 }
 
-uint8_t hexStringToByte(const String& hexString) {
-  return static_cast<uint8_t>(strtol(hexString.c_str(), NULL, 16));
-}
-
-bool LORAConfig_apply(const LORAConfig_s& candidate) {
-  if (OMGLoRaRadio.apply(candidate)) return true;
-  THEENGS_LOG_ERROR(F("[LORA] Configuration failed: %d" CR), OMGLoRaRadio.lastError());
-  return false;
-}
-
-bool LORAConfig_fromJson(JsonObject& LORAdata, LORAConfig_s& candidate) {
-  Config_update(LORAdata, "frequency", candidate.frequency);
-  Config_update(LORAdata, "txpower", candidate.txPower);
-  Config_update(LORAdata, "spreadingfactor", candidate.spreadingFactor);
-  Config_update(LORAdata, "signalbandwidth", candidate.signalBandwidth);
-  Config_update(LORAdata, "codingrate", candidate.codingRateDenominator);
-  Config_update(LORAdata, "preamblelength", candidate.preambleLength);
-  Config_update(LORAdata, "onlyknown", candidate.onlyKnown);
-  // Handle syncword separately as it requires hex string conversion
-  if (LORAdata.containsKey("syncword")) {
-    String syncWordStr = LORAdata["syncword"].as<String>();
-    uint8_t newSyncWord = hexStringToByte(syncWordStr);
-    if (newSyncWord != candidate.syncWord) {
-      candidate.syncWord = newSyncWord;
-      THEENGS_LOG_NOTICE(F("Config syncword changed: %d" CR), candidate.syncWord);
-    } else {
-      THEENGS_LOG_NOTICE(F("Config syncword unchanged, currently: %d" CR), candidate.syncWord);
-    }
-  }
-  Config_update(LORAdata, "enablecrc", candidate.crc);
-  Config_update(LORAdata, "invertiq", candidate.invertIQ);
-
-#  if defined(LORA_RADIO_SX1262)
-  if (LORAdata.containsKey("rxboostedgain")) {
-    if (!LORAdata["rxboostedgain"].is<bool>()) {
-      THEENGS_LOG_ERROR(F("[LORA] rxboostedgain must be a boolean" CR));
-      return false;
-    }
-    Config_update(LORAdata, "rxboostedgain", candidate.rxBoostedGain);
-  }
-  if (!validateSX1262Config(candidate)) {
-    THEENGS_LOG_ERROR(F("[LORA] Invalid SX1262 configuration rejected" CR));
-    return false;
-  }
-#  endif
-  return true;
-}
-
-void LORAConfig_persist(const LORAConfig_s& config, bool erase, bool save) {
+static bool LORAConfig_persist(const LORAConfig_s& config, bool erase) {
+  if (!preferences.begin(Gateway_Short_Name, false)) return false;
+  bool ok;
   if (erase) {
-    // Erase config from NVS (non-volatile storage)
-    preferences.begin(Gateway_Short_Name, false);
-    if (preferences.isKey("LORAConfig")) {
-      int result = preferences.remove("LORAConfig");
-      THEENGS_LOG_NOTICE(F("LORA config erase result: %d" CR), result);
-    } else {
-      THEENGS_LOG_NOTICE(F("LORA config not found" CR));
-    }
-    preferences.end();
-    return; // Erase prevails on save, so skipping save
+    ok = !preferences.isKey("LORAConfig") || preferences.remove("LORAConfig");
+  } else {
+    StaticJsonDocument<JSON_MSG_BUFFER> doc;
+    LORAConfig_toJson(config, doc.to<JsonObject>());
+    String conf;
+    const size_t size = serializeJson(doc, conf);
+    ok = !doc.overflowed() && size == measureJson(doc) &&
+         preferences.putString("LORAConfig", conf) == size;
   }
-  if (save) {
-    StaticJsonDocument<JSON_MSG_BUFFER> jsonBuffer;
-    JsonObject jo = jsonBuffer.to<JsonObject>();
-    jo["frequency"] = config.frequency;
-    jo["txpower"] = config.txPower;
-    jo["spreadingfactor"] = config.spreadingFactor;
-    jo["signalbandwidth"] = config.signalBandwidth;
-    jo["codingrate"] = config.codingRateDenominator;
-    jo["preamblelength"] = config.preambleLength;
-    char syncWordHex[5];
-    snprintf(syncWordHex, sizeof(syncWordHex), "0x%02X", config.syncWord);
-    jo["syncword"] = syncWordHex;
-    jo["enablecrc"] = config.crc;
-    jo["invertiq"] = config.invertIQ;
-    jo["onlyknown"] = config.onlyKnown;
-#  if defined(LORA_RADIO_SX1262)
-    jo["rxboostedgain"] = config.rxBoostedGain;
-#  endif
-    // Save config into NVS (non-volatile storage)
-    String conf = "";
-    serializeJson(jsonBuffer, conf);
-    preferences.begin(Gateway_Short_Name, false);
-    int result = preferences.putString("LORAConfig", conf);
-    preferences.end();
-    THEENGS_LOG_NOTICE(F("LORA Config_save: %s, result: %d" CR), conf.c_str(), result);
-  }
+  preferences.end();
+  return ok;
 }
 
 bool hasLORAConfig(JsonObject& LORAdata) {
@@ -457,29 +383,27 @@ bool hasLORAConfig(JsonObject& LORAdata) {
 }
 
 bool LORAConfig_update(JsonObject& LORAdata) {
-  const LORAConfig_s previous = LORAConfig;
-  LORAConfig_s candidate = previous;
-
-  if (LORAdata.containsKey("init") && LORAdata["init"].as<bool>()) {
+  LORAConfig_s candidate = LORAConfig;
+  if (LORAdata["init"] | false) {
     LORAConfig_defaults(candidate);
-  } else if (LORAdata.containsKey("load") && LORAdata["load"].as<bool>()) {
-    if (!LORAConfig_load(candidate)) return false;
+  } else if ((LORAdata["load"] | false) && !LORAConfig_load(candidate)) {
+    return false;
   }
 
-  if (!LORAConfig_fromJson(LORAdata, candidate)) return false;
-  if (!LORAConfig_apply(candidate)) return false; // The facade restores prior hardware settings.
-
+  if (!LORAConfig_fromJson(LORAdata, candidate) || !OMGLoRaRadio.apply(candidate)) {
+    THEENGS_LOG_ERROR(F("[LORA] Configuration rejected" CR));
+    return false;
+  }
+  const bool erase = LORAdata["erase"] | false;
+  if ((erase || (LORAdata["save"] | false)) && !LORAConfig_persist(candidate, erase)) {
+    THEENGS_LOG_ERROR(F("[LORA] Persistence failed" CR));
+    if (!OMGLoRaRadio.apply(LORAConfig) && !OMGLoRaRadio.begin(LORAConfig)) {
+      THEENGS_LOG_ERROR(F("[LORA] Failed to restore radio settings" CR));
+    }
+    return false;
+  }
   LORAConfig = candidate;
-  LORAConfig_persist(candidate,
-                     LORAdata["erase"] | false,
-                     LORAdata["save"] | false);
   return true;
-}
-
-// Preserve the public hook used by webUI.cpp while keeping validation and
-// persistence transactional inside the gateway.
-void LORAConfig_fromJson(JsonObject& LORAdata) {
-  LORAConfig_update(LORAdata);
 }
 
 void setupLORA() {
@@ -526,7 +450,7 @@ void LORAtoX() {
     }
     // Terminate with a null character in case we have a string
     packet[packetSize] = 0;
-    uint8_t deviceId = _determineDevice(packet, static_cast<int>(packetSize));
+    uint8_t deviceId = _determineDevice(packet, packetSize);
     if (deviceId == WIPHONE) {
       _WiPhonetoX(packet, LORAdata);
     } else if (binary) {
@@ -535,7 +459,7 @@ void LORAtoX() {
         return;
       }
       // We have non-ascii data: create hex string of the data
-      char hex[511];
+      char hex[255 * 2 + 2]; // _rawToHex appends CR and NUL.
       TheengsUtils::_rawToHex(packet, hex, static_cast<int>(packetSize));
       // Terminate with a null character
       hex[packetSize * 2] = 0;
@@ -589,7 +513,6 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
     THEENGS_LOG_TRACE(F("MQTTtoLORA json" CR));
     const char* message = LORAdata["message"];
     const char* hex = LORAdata["hex"];
-    if (hasLORAConfig(LORAdata) && !LORAConfig_update(LORAdata)) return;
     if (message || hex) {
       uint8_t packet[255] = {};
       size_t packetLength = 0;
@@ -597,6 +520,7 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
         THEENGS_LOG_ERROR(F("MQTTtoLORA payload invalid or longer than 255 bytes" CR));
         return;
       }
+      if (hasLORAConfig(LORAdata) && !LORAConfig_update(LORAdata)) return;
       if (!OMGLoRaRadio.transmit(packet, packetLength)) {
         THEENGS_LOG_ERROR(F("MQTTtoLORA transmit failed: %d" CR), OMGLoRaRadio.lastError());
         return;
@@ -611,8 +535,7 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
   }
   if (cmpToMainTopic(topicOri, subjectMQTTtoLORAset)) {
     THEENGS_LOG_TRACE(F("MQTTtoLORA json set" CR));
-    LORAConfig_update(LORAdata);
-    stateLORAMeasures();
+    if (LORAConfig_update(LORAdata)) stateLORAMeasures();
   }
 }
 #  endif
@@ -639,21 +562,7 @@ String stateLORAMeasures() {
   //Publish LORA state
   StaticJsonDocument<JSON_MSG_BUFFER> jsonBuffer;
   JsonObject LORAdata = jsonBuffer.to<JsonObject>();
-  LORAdata["frequency"] = LORAConfig.frequency;
-  LORAdata["txpower"] = LORAConfig.txPower;
-  LORAdata["spreadingfactor"] = LORAConfig.spreadingFactor;
-  LORAdata["signalbandwidth"] = LORAConfig.signalBandwidth;
-  LORAdata["codingrate"] = LORAConfig.codingRateDenominator;
-  LORAdata["preamblelength"] = LORAConfig.preambleLength;
-  char syncWordHex[5];
-  snprintf(syncWordHex, sizeof(syncWordHex), "0x%02X", LORAConfig.syncWord);
-  LORAdata["syncword"] = syncWordHex;
-  LORAdata["enablecrc"] = LORAConfig.crc;
-  LORAdata["invertiq"] = LORAConfig.invertIQ;
-  LORAdata["onlyknown"] = LORAConfig.onlyKnown;
-#  if defined(LORA_RADIO_SX1262)
-  LORAdata["rxboostedgain"] = LORAConfig.rxBoostedGain;
-#  endif
+  LORAConfig_toJson(LORAConfig, LORAdata);
   LORAdata["origin"] = subjectGTWLORAtoMQTT;
   enqueueJsonObject(LORAdata);
 

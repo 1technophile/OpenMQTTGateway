@@ -1,5 +1,6 @@
 ---
 aside: false
+description: "Install OpenMQTTGateway from your browser: plug an ESP32 or ESP8266 over USB, pick your board and flash it with no software to install."
 ---
 
 # (Option 1) Upload from the web

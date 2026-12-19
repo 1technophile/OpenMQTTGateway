@@ -1,3 +1,6 @@
+---
+description: OpenMQTTGateway is community-driven. Find out how to contribute code, documentation, device support, testing or sponsorship.
+---
 # Participate in OpenMQTTGateway
 
 OpenMQTTGateway is community-driven: every feature, bug fix, and doc improvement comes from contributors like you. Whether you want to add support for a new sensor, fix a bug, improve documentation, or just help others—there's a place for you here.

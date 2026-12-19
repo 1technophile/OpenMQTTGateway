@@ -52,6 +52,20 @@ WebServer server(80);
 webUIQueueMessage* currentWebUIMessage;
 
 extern JsonArray modules;
+
+/**
+ * Active modules as readable text for the page heading, e.g. "LilyGo_SSD1306, WebUI, LORA"
+ * (the modules list is a JSON array, serializing it showed ["LilyGo_SSD1306","WebUI","LORA"]).
+ * Truncated to the buffer size.
+ */
+static void modulesHeading(char* out, size_t size) {
+  String text;
+  for (JsonVariant module : modules) {
+    if (text.length()) text += ", ";
+    text += module.as<const char*>();
+  }
+  strlcpy(out, text.c_str(), size);
+}
 extern char discovery_prefix[];
 extern String latestVersion;
 
@@ -500,14 +514,18 @@ void handleRoot() {
     }
     if (server.hasArg("m")) {
       if (currentWebUIMessage) {
-        server.send(200, "application/json", "{t}{s}<b>" + String(currentWebUIMessage->title) + "</b>{e}{s}" + String(currentWebUIMessage->line1) + "{e}{s}" + String(currentWebUIMessage->line2) + "{e}{s}" + String(currentWebUIMessage->line3) + "{e}{s}" + String(currentWebUIMessage->line4) + "{e}</table>");
+        String content = "{t}{s}<b>" + String(currentWebUIMessage->title) + "</b>{e}";
+        for (const char* line : {currentWebUIMessage->line1, currentWebUIMessage->line2, currentWebUIMessage->line3, currentWebUIMessage->line4}) {
+          if (line[0]) content += "{s}" + String(line) + "{e}"; // only the lines in use, the box fits its content
+        }
+        server.send(200, "application/json", content + "</table>");
       } else {
         server.send(200, "application/json", "{t}{s}Uptime:{m}" + String(uptime()) + "{e}</table>");
       }
     } else if (server.hasArg("rst")) { // TODO: This should redirect to the RST page
       THEENGS_LOG_WARNING(F("[WebUI] Restart" CR));
       char jsonChar[100];
-      serializeJson(modules, jsonChar, measureJson(modules) + 1);
+      modulesHeading(jsonChar, sizeof(jsonChar));
       beginChunkedResponse();
       sendHeaderChunk((String(gateway_name) + " - Restart").c_str());
       server.sendContent(restart_script);
@@ -525,7 +543,7 @@ void handleRoot() {
     }
   } else {
     char jsonChar[100];
-    serializeJson(modules, jsonChar, measureJson(modules) + 1);
+    modulesHeading(jsonChar, sizeof(jsonChar));
     beginChunkedResponse();
     sendHeaderChunk((String(gateway_name) + " - Main Menu").c_str());
     server.sendContent(root_script);
@@ -549,7 +567,7 @@ void handleCN() {
     }
   } else {
     char jsonChar[100];
-    serializeJson(modules, jsonChar, measureJson(modules) + 1);
+    modulesHeading(jsonChar, sizeof(jsonChar));
     beginChunkedResponse();
     sendHeaderChunk((String(gateway_name) + " - Configuration").c_str());
     server.sendContent(script);
@@ -591,7 +609,7 @@ void handleWU() {
   }
 
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure WebUI").c_str());
   server.sendContent(script);
@@ -678,7 +696,7 @@ void handleWI() {
       WEBUI_TRACE_LOG(F("handleWI scan: results %s" CR), WiFiScan.c_str());
 
       char jsonChar[100];
-      serializeJson(modules, jsonChar, measureJson(modules) + 1);
+      modulesHeading(jsonChar, sizeof(jsonChar));
       beginChunkedResponse();
       sendHeaderChunk((String(gateway_name) + " - Configure WiFi").c_str());
       server.sendContent(wifi_script);
@@ -708,7 +726,7 @@ void handleWI() {
         String topic = String(mqtt_topic) + String(gateway_name) + String(subjectMQTTtoSYSset);
         THEENGS_LOG_WARNING(F("[WebUI] Save WiFi and Restart" CR));
         char jsonChar[100];
-        serializeJson(modules, jsonChar, measureJson(modules) + 1);
+        modulesHeading(jsonChar, sizeof(jsonChar));
         beginChunkedResponse();
         sendHeaderChunk((String(gateway_name) + " - Save WiFi and Restart").c_str());
         server.sendContent(restart_script);
@@ -726,7 +744,7 @@ void handleWI() {
     }
   }
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure WiFi").c_str());
   server.sendContent(wifi_script);
@@ -832,7 +850,7 @@ void handleMQ() {
         WEBtoSYS["cnt_index"] = CNT_DEFAULT_INDEX;
         WEBtoSYS["save_cnt"] = true;
         char jsonChar[100];
-        serializeJson(modules, jsonChar, measureJson(modules) + 1);
+        modulesHeading(jsonChar, sizeof(jsonChar));
         beginChunkedResponse();
         sendHeaderChunk((String(gateway_name) + " - Save MQTT and Reconnect").c_str());
         server.sendContent(restart_script);
@@ -853,7 +871,7 @@ void handleMQ() {
   }
 
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure MQTT").c_str());
   server.sendContent(script);
@@ -898,12 +916,13 @@ void handleCG() {
         // HTML maxlength is client-side only — a direct POST can deliver any
         // length. Reject anything that would not fit (and leave dst
         // NUL-terminated) before copying into the fixed-size buffer.
-        const char* gp = server.arg("gp").c_str();
+        // Keep the String alive: server.arg() returns a temporary.
+        String gp = server.arg("gp");
         // ota_pass is extern char[] in this TU; size is parameters_size.
-        if (strlen(gp) >= parameters_size) {
+        if (gp.length() >= parameters_size) {
           THEENGS_LOG_WARNING(F("[WebUI] gateway password too long, ignoring" CR));
         } else {
-          strcpy(ota_pass, gp);
+          strcpy(ota_pass, gp.c_str());
           pwUpdate = true;
         }
       }
@@ -924,7 +943,7 @@ void handleCG() {
     }
 
     char jsonChar[100];
-    serializeJson(modules, jsonChar, measureJson(modules) + 1);
+    modulesHeading(jsonChar, sizeof(jsonChar));
     beginChunkedResponse();
     sendHeaderChunk((String(gateway_name) + " - Save and Restart").c_str());
     server.sendContent(restart_script);
@@ -948,7 +967,7 @@ void handleCG() {
   }
 
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure gateway").c_str());
   server.sendContent(script);
@@ -983,7 +1002,7 @@ void handleLO() {
   }
 
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure Logging").c_str());
   server.sendContent(script);
@@ -1110,7 +1129,7 @@ void handleBL() {
   }
 
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure BLE").c_str());
   if (strlen(ble_script) > 0) {
@@ -1184,186 +1203,7 @@ extern bool LORAConfig_update(JsonObject& LORAdata);
 extern String stateLORAMeasures();
 extern LORAConfig_s LORAConfig;
 
-/**
- * @brief /LA - Configure LORA Page
- * T: handleLA: uri: /la, args: 11, method: 1
- * T: handleLA Arg: 0, lf=868100000
- * T: handleLA Arg: 1, lt=14
- * T: handleLA Arg: 2, ls=12
- * T: handleLA Arg: 3, lb=125
- * T: handleLA Arg: 4, lc=5
- * T: handleLA Arg: 5, ll=8
- * T: handleLA Arg: 6, lw=0
- * T: handleLA Arg: 7, lr=1
- * T: handleLA Arg: 8, li=0
- * T: handleLA Arg: 9, ok=0
- * T: handleLA Arg: 10, save=
- */
-void handleLA() {
-  WEBUI_TRACE_LOG(F("handleLA: uri: %s, args: %d, method: %d" CR), server.uri(), server.args(), server.method());
-  WEBUI_SECURE
-  bool rejected = false;
-  if (server.args()) {
-    for (uint8_t i = 0; i < server.args(); i++) {
-      WEBUI_TRACE_LOG(F("handleLA Arg: %d, %s=%s" CR), i, server.argName(i).c_str(), server.arg(i).c_str());
-    }
-    if (server.hasArg("save")) {
-      StaticJsonDocument<JSON_MSG_BUFFER> jsonBuffer;
-      JsonObject WEBtoLORA = jsonBuffer.to<JsonObject>();
-      bool update = false;
-      if (server.hasArg("lf")) {
-#    if defined(LORA_RADIO_SX1262)
-        const String frequencyText = server.arg("lf");
-        int32_t frequency = 0;
-        if (frequencyText.length() == 0) rejected = true;
-        for (size_t i = 0; i < frequencyText.length() && !rejected; ++i) {
-          const char digit = frequencyText[i];
-          if (digit < '0' || digit > '9' || frequency > (928000000 - (digit - '0')) / 10) {
-            rejected = true;
-          } else {
-            frequency = frequency * 10 + (digit - '0');
-          }
-        }
-        if (frequency < 863000000) rejected = true;
-        if (!rejected) WEBtoLORA["frequency"] = frequency;
-#    else
-        WEBtoLORA["frequency"] = server.arg("lf");
-#    endif
-        update = true;
-      }
-
-      if (server.hasArg("lt")) {
-        WEBtoLORA["txpower"] = server.arg("lt");
-        update = true;
-      }
-
-      if (server.hasArg("ls")) {
-        WEBtoLORA["spreadingfactor"] = server.arg("ls");
-        update = true;
-      }
-
-      if (server.hasArg("lb")) {
-        WEBtoLORA["signalbandwidth"] = server.arg("lb");
-        update = true;
-      }
-
-      if (server.hasArg("lc")) {
-        WEBtoLORA["codingrate"] = server.arg("lc");
-        update = true;
-      }
-
-      if (server.hasArg("ll")) {
-        WEBtoLORA["preamblelength"] = server.arg("ll");
-        update = true;
-      }
-
-      if (server.hasArg("lw")) {
-        WEBtoLORA["syncword"] = server.arg("lw");
-        update = true;
-      }
-
-      if (server.hasArg("lr")) {
-        WEBtoLORA["enablecrc"] = server.arg("lr");
-        update = true;
-      } else {
-        WEBtoLORA["enablecrc"] = false;
-        update = true;
-      }
-
-      if (server.hasArg("li")) {
-        WEBtoLORA["invertiq"] = server.arg("li");
-        update = true;
-      } else {
-        WEBtoLORA["invertiq"] = false;
-        update = true;
-      }
-
-      if (server.hasArg("ok")) {
-        WEBtoLORA["onlyknown"] = server.arg("ok");
-        update = true;
-      } else {
-        WEBtoLORA["onlyknown"] = false;
-        update = true;
-      }
-#    if defined(LORA_RADIO_SX1262)
-      WEBtoLORA["rxboostedgain"] = server.hasArg("bg");
-      update = true;
-#    endif
-      if (update && !rejected) {
-        THEENGS_LOG_NOTICE(F("[WebUI] Save data" CR));
-        WEBtoLORA["save"] = true;
-        if (LORAConfig_update(WEBtoLORA))
-          stateLORAMeasures();
-        else
-          rejected = true;
-        THEENGS_LOG_TRACE(F("[WebUI] LORAConfig end" CR));
-      }
-    }
-  }
-  char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
-  beginChunkedResponse();
-  sendHeaderChunk((String(gateway_name) + " - Configure LORA").c_str());
-  server.sendContent(script);
-  server.sendContent(style);
-  if (rejected) server.sendContent("<p>LoRa configuration rejected</p>");
-#    if defined(LORA_RADIO_SX1262)
-  sendBodyChunk(config_lora_body, jsonChar, gateway_name, LORAConfig.frequency);
-#    else
-  sendBodyChunk(config_lora_body,
-                jsonChar,
-                gateway_name,
-                LORAConfig.frequency == 868000000 ? "selected" : "",
-                LORAConfig.frequency == 915000000 ? "selected" : "",
-                LORAConfig.frequency == 433000000 ? "selected" : "");
-#    endif
-#    if defined(LORA_RADIO_SX1262)
-  constexpr int minPower = 4;
-  constexpr int maxPower = 28;
-#    else
-  constexpr int minPower = 0;
-  constexpr int maxPower = 14;
-#    endif
-  for (int power = minPower; power <= maxPower; ++power) {
-    sendBodyChunk(config_lora_power_option, LORAConfig.txPower == power ? "selected" : "", power, power);
-  }
-  sendBodyChunk(config_lora_modulation,
-#    if defined(LORA_RADIO_SX1262)
-                LORAConfig.spreadingFactor == 5 ? "selected" : "",
-                LORAConfig.spreadingFactor == 6 ? "selected" : "",
-#    endif
-                LORAConfig.spreadingFactor == 7 ? "selected" : "",
-                LORAConfig.spreadingFactor == 8 ? "selected" : "",
-                LORAConfig.spreadingFactor == 9 ? "selected" : "",
-                LORAConfig.spreadingFactor == 10 ? "selected" : "",
-                LORAConfig.spreadingFactor == 11 ? "selected" : "",
-                LORAConfig.spreadingFactor == 12 ? "selected" : "",
-                LORAConfig.signalBandwidth == 7800 ? "selected" : "",
-                LORAConfig.signalBandwidth == 10400 ? "selected" : "",
-                (LORAConfig.signalBandwidth == 15600 || LORAConfig.signalBandwidth == 15500) ? "selected" : "",
-                LORAConfig.signalBandwidth == 20800 ? "selected" : "",
-                LORAConfig.signalBandwidth == 31250 ? "selected" : "",
-                LORAConfig.signalBandwidth == 41700 ? "selected" : "",
-                LORAConfig.signalBandwidth == 62500 ? "selected" : "",
-                LORAConfig.signalBandwidth == 125000 ? "selected" : "",
-                LORAConfig.signalBandwidth == 250000 ? "selected" : "",
-                LORAConfig.signalBandwidth == 500000 ? "selected" : "",
-                LORAConfig.codingRateDenominator == 5 ? "selected" : "",
-                LORAConfig.codingRateDenominator == 6 ? "selected" : "",
-                LORAConfig.codingRateDenominator == 7 ? "selected" : "",
-                LORAConfig.codingRateDenominator == 8 ? "selected" : "",
-                LORAConfig.preambleLength,
-                LORAConfig.syncWord,
-                LORAConfig.crc ? "checked" : "",
-                LORAConfig.invertIQ ? "checked" : "",
-                LORAConfig.onlyKnown ? "checked" : ""
-#    if defined(LORA_RADIO_SX1262)
-                ,
-                LORAConfig.rxBoostedGain ? "checked" : ""
-#    endif
-  );
-  sendFooterChunk();
-}
+#    include "lora/LoRaWeb.h"
 #  elif defined(ZgatewayRTL_433) || defined(ZgatewayPilight) || defined(ZgatewayRF) || defined(ZgatewayRF2) || defined(ZactuatorSomfy)
 #    include <map>
 
@@ -1471,7 +1311,7 @@ void handleRF() {
   String activeReceiverHtml = generateActiveReceiverOptions(iRFConfig.getActiveReceiver());
 
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure RF").c_str());
   server.sendContent(script);
@@ -1495,7 +1335,7 @@ void handleRT() {
   }
   if (server.hasArg("non")) {
     char jsonChar[100];
-    serializeJson(modules, jsonChar, measureJson(modules) + 1);
+    modulesHeading(jsonChar, sizeof(jsonChar));
     THEENGS_LOG_WARNING(F("[WebUI] Erase and Restart" CR));
     beginChunkedResponse();
     sendHeaderChunk((String(gateway_name) + " - Erase and Restart").c_str());
@@ -1535,7 +1375,7 @@ void handleCL() {
   }
 
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Configure Cloud").c_str());
   server.sendContent(script);
@@ -1579,7 +1419,7 @@ void handleTK() {
     if (setCloudDeviceToken(deviceToken) && server.arg("RT").toInt() == requestToken && server.arg("uptime").toInt() + 600 > uptime()) {
       setCloudEnabled(true);
       char jsonChar[100];
-      serializeJson(modules, jsonChar, measureJson(modules) + 1);
+      modulesHeading(jsonChar, sizeof(jsonChar));
       beginChunkedResponse();
       sendHeaderChunk((String(gateway_name) + " - Received Device Token").c_str());
       server.sendContent(script);
@@ -1610,7 +1450,7 @@ void handleIN() {
     }
   } else {
     char jsonChar[100];
-    serializeJson(modules, jsonChar, measureJson(modules) + 1);
+    modulesHeading(jsonChar, sizeof(jsonChar));
 
     String informationDisplay = stateMeasures(); // .replace(",\"", "}1");  // .replace("\":", "=2")
 
@@ -1727,7 +1567,7 @@ void handleUP() {
     }
   }
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
 
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Firmware Upgrade").c_str());
@@ -1741,7 +1581,7 @@ void handleUP() {
 
 void sendRestartPage() {
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  modulesHeading(jsonChar, sizeof(jsonChar));
   beginChunkedResponse();
   sendHeaderChunk((String(gateway_name) + " - Updating Firmware and Restart").c_str());
   server.sendContent(restart_script);
@@ -1802,7 +1642,7 @@ void handleCS() {
     server.send(200, "text/plain", message);
   } else {
     char jsonChar[100];
-    serializeJson(modules, jsonChar, measureJson(modules) + 1);
+    modulesHeading(jsonChar, sizeof(jsonChar));
     beginChunkedResponse();
     sendHeaderChunk((String(gateway_name) + " - Console").c_str());
     server.sendContent(console_script);
@@ -2037,6 +1877,71 @@ Workaround for c not having a string based switch/case function
 constexpr unsigned int webUIHash(const char* s, int off = 0) { // workaround for switching on a string https://stackoverflow.com/a/46711735/18643696
   return !s[off] ? 5381 : (webUIHash(s, off + 1) * 33) ^ s[off];
 }
+
+#  ifdef ZgatewayLORA
+/*
+Escape a received value for the main page message box: HTML characters, and '{' so the value cannot form the {t}{s}{m}{e} layout tokens.
+The result holds in room bytes; a value too long is cut on a character boundary and ends with "...", the cut flag tells it.
+*/
+String webUIFit(const String& raw, int room, bool& cut) {
+  static const char ellipsis[] = "...";
+  String escaped = HtmlEscape(raw);
+  escaped.replace("{", "&#123;");
+  cut = (int)escaped.length() > room;
+  if (!cut) return escaped;
+  String result = "";
+  int limit = room - (int)strlen(ellipsis);
+  if (limit < 0) return result;
+  for (unsigned int i = 0; i < raw.length();) {
+    unsigned char c = raw[i];
+    unsigned int n = 1; // keep UTF-8 characters whole
+    if (c >= 0xF0) {
+      n = 4;
+    } else if (c >= 0xE0) {
+      n = 3;
+    } else if (c >= 0xC0) {
+      n = 2;
+    }
+    String piece = HtmlEscape(raw.substring(i, i + n));
+    piece.replace("{", "&#123;");
+    if ((int)(result.length() + piece.length()) > limit) break;
+    result += piece;
+    i += n;
+  }
+  return result + ellipsis;
+}
+
+String webUIFit(const String& raw) {
+  bool cut;
+  return webUIFit(raw, WEBUI_TEXT_WIDTH - 1, cut);
+}
+
+/*
+Add an item to the data lines of the message box, in order, line2 then line3.
+An item too long for an empty line is cut to fill it, and when line3 is full the last item is cut and false is returned.
+*/
+bool webUIAddItem(String*& line, String& line2, String& line3, const String& item) {
+  for (;;) {
+    String separator = line->length() ? ", " : "";
+    bool cut;
+    String fitted = webUIFit(item, WEBUI_TEXT_WIDTH - 1 - (int)line->length() - (int)separator.length(), cut);
+    if (!cut || line->length() == 0) {
+      *line += separator + fitted;
+      return true;
+    }
+    if (line == &line2) {
+      line = &line3;
+      continue;
+    }
+    if (fitted.length()) {
+      *line += separator + fitted;
+    } else if (line->length() + 3 <= WEBUI_TEXT_WIDTH - 1) {
+      *line += "..."; // no room for the item, show that the line is cut
+    }
+    return false;
+  }
+}
+#  endif
 
 /*
 Parse json message from module into a format for display
@@ -2566,37 +2471,52 @@ void webUIPubPrint(const char* topicori, JsonObject& data) {
 #  endif
 #  ifdef ZgatewayLORA
         case webUIHash("LORAtoMQTT"): {
-          // {"tempc":25.4,"hum":0,"batt":0}
-
-          String line1 = "";
-          if (data.containsKey("tempc")) {
-            float temperature_C = data["tempc"];
-
-            if (displayMetric) {
-              line1 = "temp: " + doubleToString(temperature_C, 3, 1) + "°C ";
-            } else {
-              line1 = "temp: " + doubleToString(convertTemp_CtoF(temperature_C), 3, 1) + "°F ";
+          // LoRa packets ({"id":"..","model":"..","tempc":25.4,"hum":50,"rssi":-60,"snr":9}, {"hex":".."}, {"message":".."})
+          // or the gateway LoRa configuration ({"frequency":868000000,"spreadingfactor":7,...})
+          String line1 = "", line2 = "", line3 = "", line4 = "";
+          if (data.containsKey("frequency") && data.containsKey("spreadingfactor")) {
+            line1 = "frequency: " + String(data["frequency"].as<long>()) + " Hz";
+            line2 = "SF" + String(data["spreadingfactor"].as<int>()) + ", bandwidth: " + String(data["signalbandwidth"].as<long>()) + " Hz";
+            if (data.containsKey("syncword")) line2 += ", sync word: " + data["syncword"].as<String>();
+            line2 = webUIFit(line2);
+            line3 = "tx power: " + String(data["txpower"].as<int>()) + " dBm";
+          } else {
+            // Line 1: the sender
+            if (data.containsKey("name")) {
+              line1 = data["name"].as<String>();
+            } else if (data.containsKey("id")) {
+              line1 = data["id"].as<String>();
             }
+            if (data.containsKey("model")) line1 += (line1.length() ? " (" : "(") + data["model"].as<String>() + ")";
+            line1 = webUIFit(line1);
+            // Lines 2 and 3: the data fields, received values are escaped and a value too long is cut
+            static const char* radioKeys[] = {"id", "name", "model", "origin", "rssi", "snr", "pferror", "packetSize", "fcnt", "fport", "payload", "confirmed", "fcnt_reset", "downlink", "downlink_pending", "downlink_error"};
+            String* line = &line2;
+            for (JsonPair kv : data) {
+              const char* key = kv.key().c_str();
+              bool skip = false;
+              for (const char* radioKey : radioKeys) skip = skip || strcmp(key, radioKey) == 0;
+              if (skip) continue;
+              String item;
+              if (strcmp(key, "tempc") == 0) {
+                float temperature_C = kv.value();
+                item = displayMetric ? "temp: " + doubleToString(temperature_C, 3, 1) + "°C" : "temp: " + doubleToString(convertTemp_CtoF(temperature_C), 3, 1) + "°F";
+              } else {
+                item = String(key) + ": " + kv.value().as<String>();
+              }
+              if (!webUIAddItem(line, line2, line3, item)) break; // lines 2 and 3 are full
+            }
+            // Line 4: the radio
+            if (data.containsKey("rssi")) line4 = "rssi: " + String(data["rssi"].as<int>()) + " dBm";
+            if (data.containsKey("snr")) line4 += (line4.length() ? ", snr: " : "snr: ") + data["snr"].as<String>();
+            if (data.containsKey("fcnt")) line4 += (line4.length() ? ", fcnt: " : "fcnt: ") + String(data["fcnt"].as<long>());
+            if (!data["downlink"]["window"].isNull()) line4 += (line4.length() ? ", downlink " : "downlink ") + data["downlink"]["window"].as<String>();
+            line4 = webUIFit(line4);
           }
           line1.toCharArray(message->line1, WEBUI_TEXT_WIDTH);
-
-          // Line 2
-
-          String line2 = "";
-          float humidity = data["hum"];
-          if (data.containsKey("hum") && humidity <= 100 && humidity >= 0) {
-            line2 += "hum: " + doubleToString(humidity, 3, 1) + "% ";
-          }
           line2.toCharArray(message->line2, WEBUI_TEXT_WIDTH);
-
-          // Line 3
-
-          String line3 = "";
-          float adc = data["adc"];
-          if (data.containsKey("adc") && adc <= 100 && adc >= 0) {
-            line3 += "adc: " + doubleToString(adc, 3, 1) + "µS/cm ";
-          }
-          line3.toCharArray(message->line2, WEBUI_TEXT_WIDTH);
+          line3.toCharArray(message->line3, WEBUI_TEXT_WIDTH);
+          line4.toCharArray(message->line4, WEBUI_TEXT_WIDTH);
 
           // Queue completed message
 

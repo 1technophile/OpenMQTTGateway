@@ -1,3 +1,6 @@
+---
+description: "Ways to support OpenMQTTGateway: sponsor the project, buy Theengs hardware, contribute code or documentation, or help others on the forum."
+---
 # Supporting the project
 
 If you like the project, you can help in different ways. Choose what fits you best.

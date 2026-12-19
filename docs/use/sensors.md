@@ -1,3 +1,6 @@
+---
+description: "Read sensors connected to OpenMQTTGateway over MQTT: topics and payloads for BME280, DHT, DS18B20, HC-SR501, INA226 and more."
+---
 # Sensors
 Subscribe to all the messages with mosquitto or open your MQTT client software:
 
@@ -27,6 +30,17 @@ You will receive the AHT sensor readings every TimeBetweenReadingAHTx0 (set into
 `home/OpenMQTTGateway/CLIMAtoMQTT/aht { "tempc": 27.48108, "tempf": 81.46594, "hum": 48.90614 }`
 
 If you don't want to resend values that haven't changed you can set AHTx0_always = false in config_AHTx0.h
+
+### SHT3x (SHT30, SHT31 and SHT35)
+You will receive the SHT3x sensor readings every TimeBetweenReadingSHT3x (set into config_SHT3x.h) (30s by default).
+
+`home/OpenMQTTGateway/CLIMAtoMQTT/sht3x {"tempc":21.3,"tempf":70.3,"hum":52.4}`
+
+No external library is needed. The sensor is expected at I2C address 0x44 (ADDR pin to GND or open); set SHT3x_I2C_ADDR to 0x45 if ADDR is tied to 3.3V. On ESP32 the pins default to SDA 21 / SCL 22 and can be changed with SHT3x_I2C_SDA / SHT3x_I2C_SCL.
+
+The I2C bus is shared: if another I2C module (for example AHTx0, which defaults to 16/0) starts the bus first, its pins are used and the SHT3x pin settings are ignored. When combining I2C sensors, connect them all to the same SDA/SCL pins.
+
+If you don't want to resend values that haven't changed you can set SHT3x_always = false in config_SHT3x.h
 
 ### DS18x20
 You will receive the DS18x20 sensor readings every DS1820_INTERVAL_SEC (set into config_DS1820.h) (60s by default).

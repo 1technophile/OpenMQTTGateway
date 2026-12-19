@@ -1,3 +1,6 @@
+---
+description: "Board-specific features of OpenMQTTGateway: factory reset button, low power modes, and Theengs Bridge, Theengs Plug and M5Stack behaviour."
+---
 # Boards
 
 ## ESP

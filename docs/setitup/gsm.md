@@ -1,3 +1,6 @@
+---
+description: Wire an A6/A7 GSM 2G module to an ESP8266 or ESP32 to send and receive SMS over MQTT with OpenMQTTGateway.
+---
 # GSM 2G gateway
 ## Compatible parts
 

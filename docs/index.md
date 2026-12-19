@@ -1,5 +1,7 @@
 ---
 layout: home
+title: OpenMQTTGateway - MQTT gateway for BLE, RF, IR and LoRa
+titleTemplate: false
 
 hero:
   name: OpenMQTTGateway
@@ -100,7 +102,7 @@ const press = [
 
 <div class="omg-section">
   <h2>How it works</h2>
-  <p class="omg-lead">OpenMQTTGateway is a firmware for ESP32 and ESP8266 boards that translates your devices' signals into <a href="http://mqtt.org/">MQTT</a> messages — and back. One board replaces a drawer full of proprietary bridges.</p>
+  <p class="omg-lead">OpenMQTTGateway is a firmware for ESP32 and ESP8266 boards that translates your devices' signals into <a href="https://mqtt.org/">MQTT</a> messages — and back. One board replaces a drawer full of proprietary bridges.</p>
   <OmgPipeline />
   <p class="omg-caption">Decodes <a href="https://decoder.theengs.io/devices/devices.html">more than 100 BLE devices</a> and many RF protocols (433/315/868/915MHz) through <a href="./use/rf.html#supported-decoders">RTL_433 decoders</a> — and the BLE decoding also runs on Raspberry Pi, Windows or Linux with <a href="https://theengs.github.io/gateway/">Theengs Gateway</a>.</p>
 </div>

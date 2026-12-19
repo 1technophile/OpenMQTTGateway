@@ -1,3 +1,6 @@
+---
+description: "Hardware for the OpenMQTTGateway BLE gateway: a bare ESP32, M5Stack boards or the Theengs Bridge and Theengs Plug, with no extra wiring."
+---
 # BLE gateway
 ## Compatible parts
 **The ESP32 has an integrated BLE module**, with this board the BLE gateway don't need any additional hardware. Making it the **advised board for BLE**.

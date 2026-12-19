@@ -181,6 +181,9 @@ Preferences preferences;
 #ifdef ZsensorAHTx0
 #  include "config_AHTx0.h"
 #endif
+#ifdef ZsensorSHT3x
+#  include "config_SHT3x.h"
+#endif
 #ifdef ZsensorRN8209
 #  include "config_RN8209.h"
 #endif
@@ -198,6 +201,9 @@ Preferences preferences;
 #endif
 #ifdef ZsensorDS1820
 #  include "config_DS1820.h"
+#endif
+#ifdef ZgatewayCONNEX
+#  include "config_CONNEX.h"
 #endif
 #ifdef ZgatewayRFM69
 #  include "config_RFM69.h"
@@ -365,6 +371,9 @@ void handle_autodiscovery() {
 
   if (publishDiscovery) {
     pubMqttDiscovery();
+#  ifdef ZgatewayCONNEX
+    launchCONNEXDiscovery();
+#  endif
 #  ifdef ZgatewayLORA
     launchLORADiscovery(true);
 #  endif
@@ -1343,7 +1352,19 @@ void updateAndHandleLEDsTask() {
 
 void setup() {
   //Launch serial for debugging purposes
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  // Native USB CDC (HWCDC): once a host has opened the port, each write blocks
+  // up to 20 x tx_timeout_ms when the TX ring is full and nobody reads it, which
+  // starves the loop and the MQTT keepalive. Never block on logging: use a larger
+  // ring (must be set before begin()) and a 0 timeout so output is dropped instead.
+  Serial.setTxBufferSize(SERIAL_TX_BUFFER_SIZE);
+#endif
   Serial.begin(SERIAL_BAUD);
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  // Note: with a 0 timeout, HWCDC::flush() does not wait, it discards the pending
+  // TX ring. Do not rely on Serial.flush() to push logs out (e.g. before a restart).
+  Serial.setTxTimeoutMs(SERIAL_TX_TIMEOUT_MS);
+#endif
   Log.begin(LOG_LEVEL, &Serial);
   THEENGS_LOG_NOTICE(F(CR "************* WELCOME TO OpenMQTTGateway **************" CR));
 #if defined(CONFIG_IDF_TARGET_ESP32) && !defined(ZgatewayBT) && !defined(USE_BLUFI)
@@ -1523,6 +1544,10 @@ void setup() {
   setupZsensorLM75();
   modules.add(ZsensorLM75);
 #endif
+#ifdef ZsensorSHT3x
+  setupZsensorSHT3x();
+  modules.add(ZsensorSHT3x);
+#endif
 #ifdef ZsensorAHTx0
   setupZsensorAHTx0();
   modules.add(ZsensorAHTx0);
@@ -1579,6 +1604,10 @@ void setup() {
 #ifdef ZgatewayBT
   setupBT();
   modules.add(ZgatewayBT);
+#endif
+#ifdef ZgatewayCONNEX
+  setupCONNEX();
+  modules.add(ZgatewayCONNEX);
 #endif
 #ifdef ZgatewayRFM69
   setupRFM69();
@@ -1646,7 +1675,7 @@ void setup() {
   THEENGS_LOG_TRACE(F("mqtt_max_payload_size: %d" CR), mqtt_max_payload_size);
   SYSConfig.offline ? THEENGS_LOG_NOTICE(F("Offline enabled" CR)) : THEENGS_LOG_NOTICE(F("Offline disabled" CR));
   char jsonChar[100];
-  serializeJson(modules, jsonChar, measureJson(modules) + 1);
+  serializeJson(modules, jsonChar, sizeof(jsonChar));
   THEENGS_LOG_NOTICE(F("OpenMQTTGateway modules: %s" CR), jsonChar);
   THEENGS_LOG_NOTICE(F("************** Setup OpenMQTTGateway end **************" CR));
 }
@@ -2701,6 +2730,9 @@ void loop() {
 #ifdef ZdisplaySSD1306
       stateSSD1306Display();
 #endif
+#ifdef ZgatewayCONNEX
+      stateCONNEXMeasures();
+#endif
 #ifdef ZgatewayLORA
       extern String stateLORAMeasures();
       stateLORAMeasures();
@@ -2727,6 +2759,9 @@ void loop() {
 #endif
 #ifdef ZsensorLM75
     MeasureTemp(); //Addon to measure Temperature of an LM75 sensor
+#endif
+#ifdef ZsensorSHT3x
+    MeasureSHT3xTempHum(); //Addon: SHT3x temperature/humidity (I2C)
 #endif
 #ifdef ZsensorAHTx0
     MeasureAHTTempHum(); //Addon to measure Temperature, Humidity, of an 'AHTx0' sensor
@@ -2814,6 +2849,9 @@ void loop() {
 #ifdef Zgateway2G
     if (_2GtoX())
       THEENGS_LOG_TRACE(F("2GtoMQTT OK" CR));
+#endif
+#ifdef ZgatewayCONNEX
+    CONNEXtoX();
 #endif
 #ifdef ZgatewayRFM69
     if (RFM69toX())
@@ -3152,6 +3190,9 @@ void receivingDATA(const char* topicOri, const char* datacallback) {
 #  endif
 #  ifdef ZgatewayIR
     XtoIR(strTopicOri.c_str(), jsondata);
+#  endif
+#  ifdef ZgatewayCONNEX
+    XtoCONNEX(strTopicOri.c_str(), jsondata);
 #  endif
 #  ifdef ZgatewayRFM69
     XtoRFM69(strTopicOri.c_str(), jsondata);

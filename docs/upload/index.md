@@ -1,3 +1,6 @@
+---
+description: "Three ways to install OpenMQTTGateway on an ESP32 or ESP8266: web installer, ready-to-go binaries, or building from source."
+---
 # Upload
 
 Getting OpenMQTTGateway onto your board takes three steps, whichever method you pick:

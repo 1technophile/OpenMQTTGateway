@@ -1,6 +1,10 @@
 #define ARDUINOJSON_ENABLE_ARDUINO_STRING 0
 #define ARDUINOJSON_ENABLE_ARDUINO_STREAM 0
+#define ARDUINOJSON_USE_LONG_LONG         1
+#define ARDUINOJSON_ENABLE_STD_STRING     1
 #include <ArduinoJson.h>
+
+#include <algorithm>
 #if defined(LORA_RADIO_SX1262)
 #  include <RadioLib.h>
 #else
@@ -35,15 +39,18 @@ void testLog(Args&&...) {}
 
 struct TestPreferences {
   std::map<std::string, std::string> records;
-  void begin(const char*, bool) {}
+  bool failOpen = false;
+  bool failWrite = false;
+  bool begin(const char*, bool) { return !failOpen; }
   void end() {}
   bool isKey(const char* key) { return records.count(key) != 0; }
   String getString(const char* key, const char* fallback) { return isKey(key) ? records[key] : fallback; }
   size_t putString(const char* key, const String& value) {
+    if (failWrite) return 0;
     records[key] = value;
     return value.size();
   }
-  int remove(const char* key) { return static_cast<int>(records.erase(key)); }
+  int remove(const char* key) { return !failWrite && records.erase(key); }
 } preferences;
 
 String publishedState;
@@ -53,35 +60,27 @@ bool enqueueJsonObject(JsonObject& data) {
   return true;
 }
 
-LORAConfig_s LORAConfig;
-bool LORAConfig_fromJson(JsonObject&, LORAConfig_s&);
-// Generated from the production functions, not a copy of their implementation.
-#include "lora_gateway_config_under_test.h"
+// Compile the actual gateway, including its MQTT entry points.
+#define user_config_h
+#define jsonReceiving          1
+#define THEENGS_LOG_TRACE(...) testLog(__VA_ARGS__)
+using boolean = bool;
+void buildTopicFromId(JsonObject&, const char*) {}
+bool cmpToMainTopic(const char* topic, const char* expected) {
+  return std::strcmp(topic, expected) == 0;
+}
+#include "gatewayLORA.cpp"
 
 struct TestServer {
   std::map<std::string, std::string> arguments;
   std::string page;
-  String uri() { return "/la"; }
-  size_t args() { return arguments.size(); }
-  int method() { return 1; }
   bool hasArg(const char* key) { return arguments.count(key) != 0; }
   String arg(const char* key) { return arguments.at(key); }
-  String arg(size_t index) {
-    auto it = arguments.begin();
-    std::advance(it, index);
-    return it->second;
-  }
-  String argName(size_t index) {
-    auto it = arguments.begin();
-    std::advance(it, index);
-    return it->first;
-  }
   void sendContent(const char* text) { page += text; }
 } server;
-StaticJsonDocument<64> modules;
-const char* gateway_name = "test";
-#define WEBUI_TRACE_LOG(...)   testLog(__VA_ARGS__)
-#define THEENGS_LOG_TRACE(...) testLog(__VA_ARGS__)
+char gateway_name[] = "test";
+void modulesHeading(char* out, size_t) { out[0] = 0; }
+#define WEBUI_TRACE_LOG(...) ((void)0)
 #define WEBUI_SECURE
 void beginChunkedResponse() { server.page.clear(); }
 void sendHeaderChunk(const char*) {}
@@ -95,7 +94,7 @@ void sendBodyChunk(const char* format, ...) {
   assert(length >= 0 && static_cast<size_t>(length) < sizeof(chunk));
   server.sendContent(chunk);
 }
-#include "lora_web_handler_under_test.h"
+#include "lora/LoRaWeb.h"
 
 bool command(const char* json) {
   StaticJsonDocument<JSON_MSG_BUFFER> doc;
@@ -171,7 +170,7 @@ int main() {
   assert(command("{\"frequency\":869525000,\"txpower\":21,\"save\":true}"));
   server.arguments.clear();
   handleLA();
-  assert(server.page.find("name='lf' min='863000000' max='928000000' step='1' value='869525000'") != std::string::npos);
+  assert(server.page.find("name='lf' min='863000000' max='928000000' list='lfl' value='869525000'") != std::string::npos);
   server.arguments = {{"save", ""}, {"lf", "869525000"}, {"lt", "18"}};
   handleLA();
   assert(LORAConfig.frequency == 869525000 && LORAConfig.txPower == 18);
@@ -198,17 +197,14 @@ int main() {
   assert(command("{\"frequency\":868000000,\"txpower\":21,\"rxboostedgain\":true,\"save\":true}"));
   server.arguments.clear();
   handleLA();
-  assert(server.page.find("433MHz") == std::string::npos);
+  assert(server.page.find("value='433000000'") == std::string::npos);
   assert(server.page.find("value='5'>SF5") != std::string::npos);
-  for (int power = 4; power <= 28; ++power) {
-    assert(server.page.find(std::to_string(power) + " dBm</option>") != std::string::npos);
-  }
-  assert(server.page.find("value='0'>0 dBm") == std::string::npos);
+  assert(server.page.find("name='lt' min='4' max='28' value='21'") != std::string::npos);
   assert(server.page.find("name='bg' checked") != std::string::npos);
   server.arguments = {{"save", ""}, {"bg", "on"}, {"lt", "28"}, {"ls", "5"}};
   handleLA();
   assert(LORAConfig.rxBoostedGain && LORAConfig.txPower == 28 && LORAConfig.spreadingFactor == 5);
-  assert(server.page.find("selected value='28'>28 dBm") != std::string::npos);
+  assert(server.page.find("name='lt' min='4' max='28' value='28'") != std::string::npos);
   assert(server.page.find("selected value='5'>SF5") != std::string::npos);
   server.arguments = {{"save", ""}};
   handleLA();
@@ -216,17 +212,70 @@ int main() {
   assert(!deserializeJson(stored, preferences.records.at("LORAConfig")));
   assert(stored["rxboostedgain"].is<bool>() && !stored["rxboostedgain"].as<bool>());
 #else
-  assert(server.page.find("433MHz") != std::string::npos);
+  assert(server.page.find("value='433000000'") != std::string::npos);
   assert(server.page.find("value='5'>SF5") == std::string::npos);
   assert(server.page.find("name='bg'") == std::string::npos);
-  for (int power = 0; power <= 14; ++power) {
-    assert(server.page.find(std::to_string(power) + " dBm</option>") != std::string::npos);
-  }
-  assert(server.page.find("value='15'>15 dBm") == std::string::npos);
-  server.arguments = {{"save", ""}, {"lt", "0"}};
+  assert(server.page.find("name='lf' min='137000000' max='1020000000'") != std::string::npos);
+  assert(server.page.find("name='lt' min='2' max='20'") != std::string::npos);
+  server.arguments = {{"save", ""}, {"lt", "0"}, {"lf", "903900000"}};
   handleLA();
-  assert(LORAConfig.txPower == 0 && LoRa.txPower == 0);
+  assert(LORAConfig.txPower == 2 && LoRa.txPower == 2);
+  assert(LORAConfig.frequency == 903900000);
+  assert(command(R"({"txpower":99})"));
+  assert(LORAConfig.txPower == 20 && LoRa.txPower == 20);
+  assert(!command(R"({"frequency":1020000001})"));
+  preferences.records["LORAConfig"] = R"({"txpower":1})";
+  assert(command(R"({"load":true})") && LORAConfig.txPower == 2);
 #endif
+
+  assert(command(R"({"syncword":"0xAB","txpower":14,"save":true})"));
+  assert(LORAConfig.syncWord == 0xAB);
+  const auto original = preferences.records;
+  for (const char* invalid : {R"({"syncword":"bogus"})", R"({"syncword":"0x"})",
+                              R"({"syncword":"100"})", R"({"syncword":256})",
+                              R"({"txpower":12.8})", R"({"txpower":"12dBm"})",
+                              R"({"frequency":"429496729600"})", R"({"txpower":true})"}) {
+    assert(!command(invalid));
+  }
+  assert(LORAConfig.syncWord == 0xAB && LORAConfig.txPower == 14);
+  StaticJsonDocument<512> tx;
+  assert(!deserializeJson(tx, R"({"frequency":915000000,"txpower":10,"save":true,"hex":"INVALID"})"));
+  auto data = tx.as<JsonObject>();
+  XtoLORA(subjectMQTTtoLORA, data);
+  assert(LORAConfig.txPower == 14 && preferences.records == original);
+  assert(!deserializeJson(tx, R"({"hex":"00FF","txpower":12})"));
+  data = tx.as<JsonObject>();
+  XtoLORA(subjectMQTTtoLORA, data);
+  assert(LORAConfig.txPower == 12);
+#if defined(LORA_RADIO_SX1262)
+  assert(fake_radiolib::transmitted == std::vector<uint8_t>({0, 255}));
+  fake_radiolib::deliver(std::vector<uint8_t>(255, 0xFE));
+#else
+  assert(LoRa.transmitted == std::vector<uint8_t>({0, 255}));
+  LoRa.deliver(std::vector<uint8_t>(255, 0xFE));
+#endif
+  LORAtoX();
+  assert(!deserializeJson(stored, publishedState));
+  assert(stored["packetSize"] == 255 && stored["hex"].as<String>().size() == 510);
+  assert(command(R"({"load":true})") && LORAConfig.txPower == 14);
+  preferences.failOpen = true;
+  assert(!command(R"({"txpower":11,"save":true})"));
+  assert(!command(R"({"load":true})"));
+  preferences.failOpen = false;
+  preferences.failWrite = true;
+  assert(!command(R"({"txpower":10,"erase":true})"));
+  server.arguments = {{"save", ""}, {"lt", "11"}};
+  handleLA();
+  assert(server.page.find("LoRa configuration rejected") != std::string::npos);
+  assert(preferences.records == original && LORAConfig.txPower == 14);
+#if defined(LORA_RADIO_SX1262)
+  assert(fake_radiolib::outputPower == heltecV4RadioOutputPower(14));
+#else
+  assert(LoRa.txPower == 14);
+#endif
+  preferences.failWrite = false;
+  assert(command(R"({"syncword":18})") && LORAConfig.syncWord == 18);
+  assert(command(R"({"load":true})") && LORAConfig.syncWord == 0xAB);
   std::cout << "LoRa production JSON/NVS/state tests passed\n";
   std::cout << "LoRa production WebUI handler/chunk tests passed (" << OMGLoRaRadio.family() << ")\n";
 }

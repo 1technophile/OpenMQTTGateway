@@ -1,3 +1,6 @@
+---
+description: "Wire a 433/315/868/915MHz RF module (CC1101, SRX882/STX882, SX127x) to an ESP32 or ESP8266 for OpenMQTTGateway: pinout per gateway and board."
+---
 # RF gateway (433/315/868/915MHz)
 
 ## Protocols, modules and library

@@ -3,6 +3,7 @@ title: Contributor Quick Start
 permalink: /participate/quick_start.html
 sidebarDepth: 2
 lang: en-US
+description: "Contributor quick start for OpenMQTTGateway: clone the repository, build a PlatformIO environment, run the docs locally and open a pull request."
 ---
 
 # Contributor Quick Start

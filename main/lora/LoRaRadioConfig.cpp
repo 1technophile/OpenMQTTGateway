@@ -8,8 +8,8 @@ bool validateSX1262Config(const LORAConfig_s& config) {
   for (const int32_t bandwidth : {7800, 10400, 15500, 15600, 20800, 31250, 41700, 62500, 125000, 250000, 500000}) {
     if (config.signalBandwidth == bandwidth) supportedBandwidth = true;
   }
-  return config.frequency >= 863000000 && config.frequency <= 928000000 &&
-         config.txPower >= 4 && config.txPower <= 28 &&
+  return config.frequency >= kV4MinFrequency && config.frequency <= kV4MaxFrequency &&
+         config.txPower >= kV4MinPower && config.txPower <= kV4MaxPower &&
          config.spreadingFactor >= 5 && config.spreadingFactor <= 12 &&
          supportedBandwidth &&
          config.codingRateDenominator >= 5 && config.codingRateDenominator <= 8 &&

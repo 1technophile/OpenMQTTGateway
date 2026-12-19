@@ -1,6 +1,6 @@
 ---
 title: LoRa gateway
-description: Explore the LoRa MQTT gateway, designed for integration with devices utilizing LoRa technology, including the MakerFab soil and moisture sensor, devices from PricelessTookit. Unlock long range communication with the power of LoRa..
+description: "LoRa MQTT gateway for ESP32: receive long-range LoRa sensors such as the Makerfabs soil moisture sensor and publish their data to MQTT."
 ---
 # LoRa gateway
 
@@ -33,31 +33,30 @@ profile and existing SX127x profiles.
 
 ## Configuring the LoRa gateway
 
-The LoRa gateway can be configured by MQTT commands or by using the WebUI, here are the parameters available, they can be combined with the key "save" or "erase":
-* txpower: 0 to 14
-* spreadingfactor: 7 to 12
-* frequency: 433000000, 868000000, 915000000
-* signalbandwidth: 7800, 10400, 15500, 20800, 31250, 41700, 62500, 125000, and 250000
-* codingrate: 5 to 8
-* preamblelength: 6 to 65535
-* syncword: byte
-* enablecrc: boolean
-* invertiq: boolean
-* onlyknown: boolean
+Configure the radio in the WebUI or send a partial update to the MQTT
+configuration topic. Both accept frequencies in whole Hz, including custom
+channels such as 869525000. Use integer values for numeric settings.
 
-Through both MQTT and WebUI, the Heltec V4.3 profile's `txpower` is the
-requested output at the board RF connector and accepts 4 to 28 dBm; the
-default is 14 dBm. The gateway converts this value to the lower SX1262 drive
-required by the KCT8103L front end.
-Frequency accepts 863000000 to 928000000 Hz, spreading factor accepts 5 to 12,
-coding rate accepts 5 to 8, and preamble length accepts 6 to 65535.
-Supported SX1262 bandwidth values are 7800, 10400, 15500, 15600, 20800,
-31250, 41700, 62500, 125000, 250000, and 500000 Hz; 15500 and 15600 select
-the same radio bandwidth. The WebUI offers 868 and 915 MHz frequency choices.
-Other supported frequencies can be set through MQTT.
-Invalid settings are rejected before changing the radio. A hardware error
-restores the previous active settings; a failed recovery marks the radio
-unavailable. Rejected settings are not saved.
+| Setting | SX127x | Heltec V4.3 (SX1262) |
+| --- | --- | --- |
+| `frequency` (Hz) | 137000000–1020000000 | 863000000–928000000 |
+| `txpower` (dBm) | Clamped to 2–20 (PA_BOOST) | 4–28 at the board connector, default 14 |
+| `spreadingfactor` | 7–12 | 5–12 |
+| `codingrate` | 5–8 | 5–8 |
+| `preamblelength` | 6–65535 | 6–65535 |
+
+The V4.3 profile accounts for the KCT8103L amplifier when setting SX1262
+output power. Supported V4.3 `signalbandwidth` values in Hz are 7800, 10400,
+15500, 15600, 20800, 31250, 41700, 62500, 125000, 250000 and 500000.
+The values 15500 and 15600 select the same bandwidth.
+
+Use a hexadecimal string such as `"0x12"` or a numeric byte such as `18`
+for `syncword`. Use JSON booleans for `enablecrc`, `invertiq` and `onlyknown`.
+
+The gateway checks the payload before applying settings from a transmit
+command. If saving fails, it reports an error and attempts to restore the
+previous radio settings.
+
 Always comply with the transmit-power and duty-cycle limits for your region.
 
 `rxboostedgain` is an SX1262-only boolean, controlled by the WebUI checkbox or

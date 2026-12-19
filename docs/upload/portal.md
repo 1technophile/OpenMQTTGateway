@@ -1,3 +1,6 @@
+---
+description: "Configure WiFi and MQTT on OpenMQTTGateway through the captive configuration portal: access point, broker address, credentials and TLS."
+---
 # Wifi and MQTT configuration
 
 ## Configuration portal

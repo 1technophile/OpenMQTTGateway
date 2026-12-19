@@ -1,3 +1,6 @@
+---
+description: "Devices compatible with OpenMQTTGateway: BLE sensors decoded by Theengs Decoder, 433MHz RF sensors and remotes, infrared and LoRa devices."
+---
 # Devices
 
 For Bluetooth, the maintained list of supported devices is the [Theengs Decoder compatible devices list](https://decoder.theengs.io/devices/devices.html). For the other technologies, the sections below give an overview of what is supported:

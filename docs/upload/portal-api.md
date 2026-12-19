@@ -1,3 +1,6 @@
+---
+description: Reference of the HTTP form fields accepted by the OpenMQTTGateway WiFi configuration portal, for companion apps and automated onboarding.
+---
 # Configuration portal HTTP API
 
 This page documents the HTTP form fields accepted by the on-device WiFi configuration portal so that companion apps, provisioning scripts, and Home Assistant flows can integrate without reading firmware source.

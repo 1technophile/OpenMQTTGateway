@@ -1,3 +1,5 @@
 User-agent: *
 
 Allow: /
+
+Sitemap: https://docs.openmqttgateway.com/sitemap.xml
