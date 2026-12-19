@@ -15,68 +15,23 @@ LoRaWAN gateway: Operates at a higher layer and is part of the LoRaWAN network a
 
 In essence, while both gateways utilize LoRa technology for communication, a LoRaWAN gateway is more sophisticated, offering advanced features and integration with the LoRaWAN network infrastructure. The LoRa gateway, with its simpler architecture, is ideal for small networks of nodes, offering easier setup and configuration, making it an interesting choice for users keen on experimenting with LoRa technology.
 
-### Heltec WiFi LoRa 32 V4
-
-Use the `heltec-wifi-lora-32-v4` environment for the Heltec V4.3/KCT8103L board. It
-uses the onboard SX1262 through RadioLib and controls the KCT8103L RF front end
-and the onboard OLED power rail. The profile defaults to 868 MHz, spreading
-factor 7, 125 kHz bandwidth, coding rate 4/5, preamble length 8, sync word
-`0x12`, CRC enabled, and 14 dBm requested board output.
-RX boosted gain is disabled by default. Initialization enables DIO2 RF-switch
-control, configures the 1.8 V TCXO and 140 mA chip current limit, and applies
-Heltec's mandatory RX register workaround. The external LNA remains enabled;
-the workaround is not the optional RX boosted-gain setting.
-V4.2/GC1109 and V4 R8 are not supported by this profile.
-
-The MQTT topics and payload formats described below are the same for the V4
-profile and existing SX127x profiles.
-
 ## Configuring the LoRa gateway
 
-Configure the radio in the WebUI or send a partial update to the MQTT
-configuration topic. Both accept frequencies in whole Hz, including custom
-channels such as 869525000. Use integer values for numeric settings.
+The LoRa gateway can be configured by MQTT commands or by using the WebUI, here are the parameters available, they can be combined with the key "save" or "erase":
+* txpower: 2 to 20 (dBm, on the PA_BOOST output used by the LoRa boards, values out of range are clamped; stay within your regional limit, e.g. 14 dBm on most EU868 channels)
+* spreadingfactor: 7 to 12
+* frequency: in Hz, from 137000000 to 1020000000, e.g. 433000000, 868000000, 915000000 or any channel such as 903900000 (values out of range are rejected)
+* signalbandwidth: 7800, 10400, 15500, 20800, 31250, 41700, 62500, 125000, and 250000
+* codingrate: 5 to 8
+* preamblelength: 6 to 65535
+* syncword: byte
+* enablecrc: boolean
+* invertiq: boolean
+* onlyknown: boolean
 
-| Setting | SX127x | Heltec V4.3 (SX1262) |
-| --- | --- | --- |
-| `frequency` (Hz) | 137000000–1020000000 | 863000000–928000000 |
-| `txpower` (dBm) | Clamped to 2–20 (PA_BOOST) | 4–28 at the board connector, default 14 |
-| `spreadingfactor` | 7–12 | 5–12 |
-| `codingrate` | 5–8 | 5–8 |
-| `preamblelength` | 6–65535 | 6–65535 |
-
-The V4.3 profile accounts for the KCT8103L amplifier when setting SX1262
-output power. Supported V4.3 `signalbandwidth` values in Hz are 7800, 10400,
-15500, 15600, 20800, 31250, 41700, 62500, 125000, 250000 and 500000.
-The values 15500 and 15600 select the same bandwidth.
-
-Use a hexadecimal string such as `"0x12"` for `syncword`. For compatibility,
-the gateway also reads the digits of a JSON integer as hexadecimal, so
-`18` means `0x18`. Use JSON booleans for `enablecrc`, `invertiq` and `onlyknown`.
-
-The gateway checks the payload before applying settings from a transmit
-command. If saving fails, it reports an error and attempts to restore the
-previous radio settings.
-
-Always comply with the transmit-power and duty-cycle limits for your region.
-
-`rxboostedgain` is an SX1262-only boolean, controlled by the WebUI checkbox or
-MQTT. It trades higher receiver current consumption for boosted internal RX
-gain without changing TX power. It is included in LoRa state and persisted
-with `save`; old saved configurations without this field load it as `false`.
-
-Enable and save it using the existing configuration topic:
-
-```bash
-mosquitto_pub -t home/OpenMQTTGateway/commands/MQTTtoLORA/config -m '{"rxboostedgain":true,"save":true}'
-```
-
-Disable it with `{"rxboostedgain":false,"save":true}` on the same topic.
-`{"load":true}` restores saved settings; `{"init":true}` restores runtime
-defaults, including disabled boost. Add `"save":true` to persist those defaults.
-`{"erase":true}` removes the saved configuration without changing runtime
-settings. Existing SX127x profiles retain their original ranges and do not
-expose this field.
+**Heltec V4.3** uses `frequency` 863000000–928000000 Hz (default 868000000), `txpower` 4–28 dBm at the antenna connector (default 14), and `spreadingfactor` 5–12.
+It also accepts `signalbandwidth` 15600 (same as 15500) and 500000 Hz.
+Set `rxboostedgain` to `true` for higher RX gain and current consumption (default `false`).
 
 With the WebUI:
 ![LoRa configuration page](../img/OpenMQTTGateway_LORA_Configuration.png)
