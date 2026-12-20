@@ -90,6 +90,7 @@ extern bool pubMQTT(const char* topic, double payload);
 extern bool pubMQTT(String topic, unsigned long payload);
 extern unsigned long uptime();
 extern bool cmpToMainTopic(const char*, const char*);
+extern bool cmpToMainTopicExact(const char*, const char*);
 extern bool pub(const char*, const char*, bool);
 extern bool pub(const char*, const char*);
 

@@ -527,7 +527,7 @@ void LORAtoX() {
 
 #  if jsonReceiving
 void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decoding
-  if (cmpToMainTopic(topicOri, subjectMQTTtoLORA)) {
+  if (cmpToMainTopicExact(topicOri, subjectMQTTtoLORA)) {
     THEENGS_LOG_TRACE(F("MQTTtoLORA json" CR));
     const char* message = LORAdata["message"];
     const char* hex = LORAdata["hex"];
@@ -557,7 +557,7 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
       THEENGS_LOG_ERROR(F("MQTTtoLORA Fail json" CR));
     }
   }
-  if (cmpToMainTopic(topicOri, subjectMQTTtoLORAset)) {
+  if (cmpToMainTopicExact(topicOri, subjectMQTTtoLORAset)) {
     THEENGS_LOG_TRACE(F("MQTTtoLORA json set" CR));
     /*
      * Configuration modifications priorities:
@@ -582,7 +582,7 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
 #  endif
 #  if simpleReceiving
 void XtoLORA(const char* topicOri, const char* LORAarray) { // json object decoding
-  if (cmpToMainTopic(topicOri, subjectMQTTtoLORA)) {
+  if (cmpToMainTopicExact(topicOri, subjectMQTTtoLORA)) {
     LoRa.beginPacket();
     LoRa.print(LORAarray);
     LoRa.endPacket();
