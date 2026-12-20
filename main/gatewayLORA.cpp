@@ -38,7 +38,7 @@
 #  include "config_mqttDiscovery.h"
 
 #  define WIPHONE_MESSAGE_MAGIC   0x6c6d
-#  define WIPHONE_MESSAGE_MIN_LEN sizeof(wiphone_message) - WIPHONE_MAX_MESSAGE_LEN
+#  define WIPHONE_MESSAGE_MIN_LEN (sizeof(wiphone_message) - WIPHONE_MAX_MESSAGE_LEN)
 #  define WIPHONE_MAX_MESSAGE_LEN 230
 
 LORAConfig_s LORAConfig;
@@ -260,9 +260,6 @@ boolean _WiPhonetoX(byte* packet, JsonObject& LORAdata) {
   return true;
 }
 
-/*
-Create WiPhone packet from JSON
- */
 static bool parseWiPhoneId(const char* text, uint32_t& id) {
   if (!text) return false;
   if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) text += 2;
@@ -272,25 +269,35 @@ static bool parseWiPhoneId(const char* text, uint32_t& id) {
   return true;
 }
 
-static bool _MQTTtoWiPhone(JsonObject& LORAdata) {
+// Return the wire length including the terminating NUL, or zero on rejection.
+static size_t buildWiPhonePacket(JsonObject& data, wiphone_message& packet) {
   uint32_t from, to;
-  const char* message = LORAdata["message"];
-  if (!parseWiPhoneId(LORAdata["from"], from) || !parseWiPhoneId(LORAdata["to"], to) ||
-      !message || strlen(message) >= WIPHONE_MAX_MESSAGE_LEN) {
-    THEENGS_LOG_ERROR(F("Invalid WiPhone address or message" CR));
-    return false;
+  if (!parseWiPhoneId(data["from"], from)) {
+    THEENGS_LOG_ERROR(F("Invalid WiPhone from" CR));
+    return 0;
+  }
+  if (!parseWiPhoneId(data["to"], to)) {
+    THEENGS_LOG_ERROR(F("Invalid WiPhone to" CR));
+    return 0;
+  }
+  const char* message = data["message"];
+  if (!message) {
+    THEENGS_LOG_ERROR(F("Missing WiPhone message" CR));
+    return 0;
+  }
+  packet = {};
+  const size_t length = strlcpy(packet.message, message, sizeof(packet.message));
+  if (length >= sizeof(packet.message)) {
+    THEENGS_LOG_ERROR(F("WiPhone message too long: %d bytes, maximum %d" CR), static_cast<int>(length), WIPHONE_MAX_MESSAGE_LEN - 1);
+    return 0;
   }
 
-  wiphone_message packet = {};
   packet.rh_to = 0xff;
   packet.rh_from = 0xff;
   packet.magic = WIPHONE_MESSAGE_MAGIC;
   packet.from = from;
   packet.to = to;
-  const size_t size = strlcpy(packet.message, message, sizeof(packet.message)) + 1;
-  LoRa.beginPacket();
-  LoRa.write((uint8_t*)&packet, WIPHONE_MESSAGE_MIN_LEN + size);
-  return true;
+  return WIPHONE_MESSAGE_MIN_LEN + length + 1;
 }
 
 void LORAConfig_init() {
@@ -544,20 +551,24 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
     THEENGS_LOG_TRACE(F("MQTTtoLORA json" CR));
     const char* message = LORAdata["message"];
     const char* hex = LORAdata["hex"];
+    wiphone_message packet;
+    size_t packetLength = 0;
+    if (_determineDevice(LORAdata) == WIPHONE) {
+      packetLength = buildWiPhonePacket(LORAdata, packet);
+      if (!packetLength) return;
+    }
     LORAConfig_fromJson(LORAdata);
     LORAConfig_apply();
     if (message || hex) {
-      uint8_t deviceId = _determineDevice(LORAdata);
-      if (deviceId == WIPHONE) {
-        if (!_MQTTtoWiPhone(LORAdata)) return;
+      LoRa.beginPacket();
+      if (packetLength) {
+        LoRa.write((uint8_t*)&packet, packetLength);
       } else if (hex) {
-        LoRa.beginPacket();
         // We have hex data: create convert to binary
         byte raw[strlen(hex) / 2];
         TheengsUtils::_hexToRaw(hex, raw, sizeof(raw));
         LoRa.write((uint8_t*)raw, sizeof(raw));
       } else {
-        LoRa.beginPacket();
         // ascii payload
         LoRa.print(message);
       }
