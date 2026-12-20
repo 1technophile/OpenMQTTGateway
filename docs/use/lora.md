@@ -21,7 +21,7 @@ The LoRa gateway can be configured by MQTT commands or by using the WebUI, here 
 * txpower: 2 to 20 (dBm, on the PA_BOOST output used by the LoRa boards, values out of range are clamped; stay within your regional limit, e.g. 14 dBm on most EU868 channels)
 * spreadingfactor: 7 to 12
 * frequency: in Hz, from 137000000 to 1020000000, e.g. 433000000, 868000000, 915000000 or any channel such as 903900000 (values out of range are rejected)
-* signalbandwidth: 7800, 10400, 15500, 20800, 31250, 41700, 62500, 125000, and 250000
+* signalbandwidth: 7800, 10400, 15600, 20800, 31250, 41700, 62500, 125000, 250000, and 500000 Hz
 * codingrate: 5 to 8
 * preamblelength: 6 to 65535
 * syncword: byte
