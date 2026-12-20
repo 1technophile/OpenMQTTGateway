@@ -909,6 +909,15 @@ bool cmpToMainTopic(const char* topicOri, const char* toAdd) {
   return true;
 }
 
+// Match a short command or its fully qualified topic, without child topics.
+bool cmpToMainTopicExact(const char* topic, const char* command) {
+  if (!cmpToMainTopic(topic, command)) return false;
+  const size_t length = strlen(topic);
+  const size_t commandLength = strlen(command);
+  return length == commandLength ||
+         length == strlen(mqtt_topic) + strlen(gateway_name) + commandLength;
+}
+
 #if defined(ESP32)
 void SYSConfig_load() {
   StaticJsonDocument<JSON_MSG_BUFFER> jsonBuffer;
