@@ -50,7 +50,7 @@ public:
   void drawLogo(int xshift, int yshift);
   boolean displayPage(webUIQueueMessage*);
 
-  SSD1306Wire* display;
+  SSD1306Wire* display = nullptr;
 
   int available(void); // Dummy functions
   int peek(void); // Dummy functions
@@ -165,6 +165,9 @@ void loopSSD1306() {
   touchAverage = touchTotal / TOUCH_READINGS;
   touchThreshold = touchAverage * TOUCH_THRESHOLD;
 
+  if (!Oled.display || !semaphoreOLEDOperation)
+    return;
+
   if ((touchCurrentReading > touchAverage + touchThreshold || touchCurrentReading < touchAverage - touchThreshold) && displayState) {
     blankingStart = uptime() + DISPLAY_BLANKING_START;
     Oled.display->displayOn();
@@ -174,7 +177,7 @@ void loopSSD1306() {
   }
 #  endif
 
-  if (jsonDisplay && displayState) {
+  if (Oled.display && semaphoreOLEDOperation && jsonDisplay && displayState) {
     if (uptime() >= nextDisplayPage && uxSemaphoreGetCount(semaphoreOLEDOperation) && currentWebUIMessage && newSSD1306Message) {
       if (!Oled.displayPage(currentWebUIMessage)) {
         THEENGS_LOG_WARNING(F("[ssd1306] displayPage failed: %s" CR), currentWebUIMessage->title);
@@ -187,7 +190,7 @@ void loopSSD1306() {
   /*
   Display logo if it has been more than DISPLAY_PAGE_INTERVAL
   */
-  if (uptime() > nextDisplayPage + 1 && !logoDisplayed && idlelogo && displayState) {
+  if (Oled.display && semaphoreOLEDOperation && uptime() > nextDisplayPage + 1 && !logoDisplayed && idlelogo && displayState) {
     Oled.display->normalDisplay();
     Oled.fillScreen(BLACK);
     Oled.drawLogo(rand() % 13 - 5, rand() % 32 - 13);
@@ -270,7 +273,7 @@ void XtoSSD1306(const char* topicOri, JsonObject& SSD1306data) { // json object 
     if (success) {
       stateSSD1306Display();
     } else {
-      THEENGS_LOG_ERROR(F("[ SSD1306 ] XtoSSD1306 Fail json" CR), SSD1306data);
+      THEENGS_LOG_ERROR(F("[ SSD1306 ] XtoSSD1306 Fail json" CR));
     }
   }
 }
@@ -393,6 +396,8 @@ Initialize ssd1306 oled display for use, and display OMG logo
 */
 void OledSerial::begin() {
   // SSD1306.begin(); // User OMG serial support
+  if (!display)
+    return;
 
   semaphoreOLEDOperation = xSemaphoreCreateBinary();
   xSemaphoreGive(semaphoreOLEDOperation);
@@ -419,18 +424,21 @@ void OledSerial::begin() {
 Dummy virtual functions carried over from Serial
 */
 int OledSerial::available(void) {
+  return 0;
 }
 
 /*
 Dummy virtual functions carried over from Serial
 */
 int OledSerial::peek(void) {
+  return -1;
 }
 
 /*
 Dummy virtual functions carried over from Serial
 */
 int OledSerial::read(void) {
+  return -1;
 }
 
 /*
@@ -443,6 +451,8 @@ void OledSerial::flush(void) {
 Erase display and paint it with the color.  Used to
 */
 void OledSerial::fillScreen(OLEDDISPLAY_COLOR color) {
+  if (!display || !semaphoreOLEDOperation)
+    return;
   if (xSemaphoreTake(semaphoreOLEDOperation, pdMS_TO_TICKS(30000)) == pdTRUE) {
     display->clear();
     display->setColor(color);
@@ -455,8 +465,9 @@ void OledSerial::fillScreen(OLEDDISPLAY_COLOR color) {
 Write line of text to the display with vertical scrolling of screen
 */
 size_t OledSerial::write(const uint8_t* buffer, size_t size) {
-  if (xPortGetCoreID() == CONFIG_ARDUINO_RUNNING_CORE) {
+  if (display && semaphoreOLEDOperation && xPortGetCoreID() == CONFIG_ARDUINO_RUNNING_CORE) {
     if (xSemaphoreTake(semaphoreOLEDOperation, pdMS_TO_TICKS(30000)) == pdTRUE) {
+      size_t written = size;
       nextDisplayPage = uptime() + DISPLAY_PAGE_INTERVAL;
       display->normalDisplay();
       display->clear();
@@ -469,7 +480,7 @@ size_t OledSerial::write(const uint8_t* buffer, size_t size) {
       display->drawLogBuffer(0, 0);
       display->display();
       xSemaphoreGive(semaphoreOLEDOperation);
-      return size;
+      return written;
     }
   }
   // Default to Serial output if the display is not available
@@ -481,6 +492,8 @@ Display full page message on the display.
 - Used to display JSON messages published from each gateway module
 */
 boolean OledSerial::displayPage(webUIQueueMessage* message) {
+  if (!display || !semaphoreOLEDOperation)
+    return false;
   if (xPortGetCoreID() == CONFIG_ARDUINO_RUNNING_CORE) {
     if (xSemaphoreTake(semaphoreOLEDOperation, pdMS_TO_TICKS(30000)) == pdTRUE) {
       display->normalDisplay();
@@ -508,6 +521,8 @@ boolean OledSerial::displayPage(webUIQueueMessage* message) {
 Primitives behind OpenMQTTGateway logo
 */
 void OledSerial::drawLogo(int xshift, int yshift) {
+  if (!display || !semaphoreOLEDOperation)
+    return;
   if (xSemaphoreTake(semaphoreOLEDOperation, pdMS_TO_TICKS(30000)) == pdTRUE) {
     display->setColor(WHITE);
     // line 1
@@ -553,18 +568,20 @@ String stateSSD1306Display() {
   enqueueJsonObject(DISPLAYdata);
 
   // apply
-  Oled.display->setBrightness(round(displayBrightness * 2.55));
+  if (Oled.display) {
+    Oled.display->setBrightness(round(displayBrightness * 2.55));
 
-  if (!displayState) {
-    Oled.display->displayOff();
-  } else {
-    Oled.display->displayOn();
-  }
+    if (!displayState) {
+      Oled.display->displayOff();
+    } else {
+      Oled.display->displayOn();
+    }
 
-  if (displayFlip) {
-    Oled.display->flipScreenVertically();
-  } else {
-    Oled.display->resetOrientation();
+    if (displayFlip) {
+      Oled.display->flipScreenVertically();
+    } else {
+      Oled.display->resetOrientation();
+    }
   }
   String output;
   serializeJson(DISPLAYdata, output);

@@ -555,16 +555,6 @@ void buildTopicFromId(JsonObject& Jsondata, const char* origin) {
 
 // Empty the documents queue
 void emptyQueue() {
-  queueLength = jsonQueue.size();
-  if (queueLength > maxQueueLength) {
-    maxQueueLength = queueLength;
-  }
-  if (queueLength <= 0) {
-    return;
-  }
-  THEENGS_LOG_TRACE(F("Dequeue JSON" CR));
-  DynamicJsonDocument jsonBuffer(JSON_MSG_BUFFER_MAX);
-  JsonObject obj = jsonBuffer.to<JsonObject>();
 #ifdef ESP32
   if (xSemaphoreTake(xQueueMutex, pdMS_TO_TICKS(QueueSemaphoreTimeOutTask)) == pdFALSE) {
     THEENGS_LOG_ERROR(F("xQueueMutex not taken" CR));
@@ -572,11 +562,25 @@ void emptyQueue() {
     return;
   }
 #endif
-  auto error = deserializeJson(jsonBuffer, jsonQueue.front());
+  queueLength = jsonQueue.size();
+  if (queueLength > maxQueueLength) {
+    maxQueueLength = queueLength;
+  }
+  if (queueLength <= 0) {
+#ifdef ESP32
+    xSemaphoreGive(xQueueMutex);
+#endif
+    return;
+  }
+  THEENGS_LOG_TRACE(F("Dequeue JSON" CR));
+  std::string frontJson = std::move(jsonQueue.front());
   jsonQueue.pop();
 #ifdef ESP32
   xSemaphoreGive(xQueueMutex);
 #endif
+  DynamicJsonDocument jsonBuffer(JSON_MSG_BUFFER_MAX);
+  JsonObject obj = jsonBuffer.to<JsonObject>();
+  auto error = deserializeJson(jsonBuffer, frontJson);
   if (error) {
     THEENGS_LOG_ERROR(F("deserialize jsonQueue.front() failed: %s, buffer capacity: %u" CR), error.c_str(), jsonBuffer.capacity());
     gatewayState = GatewayState::ERROR;
@@ -1740,7 +1744,8 @@ void setOTA() {
     ESPRestart(6);
   });
   ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
-    THEENGS_LOG_TRACE(F("Progress: %u%%\r" CR), (progress / (total / 100)));
+    unsigned int pct = (total > 0) ? (unsigned int)((progress * 100ULL) / total) : 0;
+    THEENGS_LOG_TRACE(F("Progress: %u%%\r" CR), pct);
     gatewayState = GatewayState::LOCAL_OTA_IN_PROGRESS;
     last_ota_activity_millis = millis();
   });
@@ -1863,9 +1868,18 @@ void ESPRestart(byte reason) {
   jsondata["origin"] = subjectLOGtoMQTT;
   pub(jsondata); // We go to MQTT bypassing the queue to ensure the message is sent
   // Clean queue
+#ifdef ESP32
+  if (xSemaphoreTake(xQueueMutex, pdMS_TO_TICKS(QueueSemaphoreTimeOutTask)) == pdTRUE) {
+    while (!jsonQueue.empty()) {
+      jsonQueue.pop();
+    }
+    xSemaphoreGive(xQueueMutex);
+  }
+#else
   while (!jsonQueue.empty()) {
     jsonQueue.pop();
   }
+#endif
   THEENGS_LOG_WARNING(F("Rebooting for reason code %d" CR), reason);
 #if defined(ESP32)
   ESP.restart();
@@ -2099,6 +2113,7 @@ void saveConfig() {
   if (!configFile) {
     THEENGS_LOG_ERROR(F("failed to open config file for writing" CR));
     gatewayState = GatewayState::ERROR;
+    return;
   }
 
   serializeJson(json, configFile);
@@ -2174,20 +2189,20 @@ bool loadConfigFromFlash() {
           }
           strcpy(key, "ota_server_cert");
           strcat(key, index_suffix);
-          if (json.containsKey(key)) {
+          if (json.containsKey(key) && json[key].is<const char*>()) {
 #    ifdef ESP32
             // Read hash from the file
-            std::string hash = generateHash(json["ota_server_cert"]);
+            std::string hash = generateHash(json[key]);
             // Compare the hash with the expected hash
             if (hash == GITHUB_OTA_SERVER_CERT_HASH) {
               // Do nothing
               THEENGS_LOG_WARNING(F("Old Github OTA server detected, skipping" CR));
             } else {
               THEENGS_LOG_NOTICE(F("OTA server cert hash: %s" CR), hash.c_str());
-              cnt_parameters_array[i].ota_server_cert = json["ota_server_cert"].as<const char*>();
+              cnt_parameters_array[i].ota_server_cert = json[key].as<const char*>();
             }
 #    else
-            cnt_parameters_array[i].ota_server_cert = json["ota_server_cert"].as<const char*>();
+            cnt_parameters_array[i].ota_server_cert = json[key].as<const char*>();
 #    endif
           }
           strcpy(key, "mqtt_server");
@@ -2434,20 +2449,20 @@ void setupWiFiManager() {
     // programmatic POST of only s/p) cannot wipe compile-time defaults.
     // mqtt_pass keeps its existing sentinel-based guard below.
     if (strlen(custom_mqtt_server.getValue()) > 0) {
-      strcpy(cnt_parameters_array[cnt_index].mqtt_server, custom_mqtt_server.getValue());
+      loadStrField("mqtt_server", cnt_parameters_array[cnt_index].mqtt_server, sizeof(cnt_parameters_array[cnt_index].mqtt_server), custom_mqtt_server.getValue());
     }
     if (strlen(custom_mqtt_port.getValue()) > 0) {
-      strcpy(cnt_parameters_array[cnt_index].mqtt_port, custom_mqtt_port.getValue());
+      loadStrField("mqtt_port", cnt_parameters_array[cnt_index].mqtt_port, sizeof(cnt_parameters_array[cnt_index].mqtt_port), custom_mqtt_port.getValue());
     }
     if (strlen(custom_mqtt_user.getValue()) > 0) {
-      strcpy(cnt_parameters_array[cnt_index].mqtt_user, custom_mqtt_user.getValue());
+      loadStrField("mqtt_user", cnt_parameters_array[cnt_index].mqtt_user, sizeof(cnt_parameters_array[cnt_index].mqtt_user), custom_mqtt_user.getValue());
     }
     // Persist the MQTT password only when the form supplied a non-empty value
     // that also differs from the compile-time MQTT_PASS sentinel. An empty
     // value (partial / programmatic POST) must not wipe the stored password.
     if (strlen(custom_mqtt_pass.getValue()) > 0 &&
         strcmp(custom_mqtt_pass.getValue(), MQTT_PASS) != 0) {
-      strcpy(cnt_parameters_array[cnt_index].mqtt_pass, custom_mqtt_pass.getValue());
+      loadStrField("mqtt_pass", cnt_parameters_array[cnt_index].mqtt_pass, sizeof(cnt_parameters_array[cnt_index].mqtt_pass), custom_mqtt_pass.getValue());
     }
     if (strlen(custom_mqtt_topic.getValue()) > 0) {
       // The WiFiManagerParameter buffer is mqtt_topic_max_size (150) but the
@@ -2482,10 +2497,10 @@ void setupWiFiManager() {
 #      endif
 #    endif
     if (strlen(custom_gateway_name.getValue()) > 0) {
-      strcpy(gateway_name, custom_gateway_name.getValue());
+      loadStrField("gateway_name", gateway_name, sizeof(gateway_name), custom_gateway_name.getValue());
     }
     if (strlen(custom_ota_pass.getValue()) > 0) {
-      strcpy(ota_pass, custom_ota_pass.getValue());
+      loadStrField("ota_pass", ota_pass, sizeof(ota_pass), custom_ota_pass.getValue());
     }
 #  endif
 
@@ -2679,16 +2694,18 @@ void loop() {
 #if defined(ZwebUI) && defined(ESP32)
     WebUILoop();
 #endif
-    mqtt->loop();
-    if (mqtt->connected()) { // MQTT client is still connected
-      failure_number_ntwk = 0;
+    if (!SYSConfig.offline && mqtt) {
+      mqtt->loop();
+      if (mqtt->connected()) { // MQTT client is still connected
+        failure_number_ntwk = 0;
 
 #ifdef ZmqttDiscovery
-      // Deactivate autodiscovery after DiscoveryAutoOffTimer.
-      // Exception: when discovery_republish_on_reconnect is enabled, we never never automatically disable discovery
-      if (!discovery_republish_on_reconnect && SYSConfig.discovery && (now > lastDiscovery + DiscoveryAutoOffTimer))
-        SYSConfig.discovery = false;
+        // Deactivate autodiscovery after DiscoveryAutoOffTimer.
+        // Exception: when discovery_republish_on_reconnect is enabled, we never never automatically disable discovery
+        if (!discovery_republish_on_reconnect && SYSConfig.discovery && (now > lastDiscovery + DiscoveryAutoOffTimer))
+          SYSConfig.discovery = false;
 #endif
+      }
     }
   } else if (!SYSConfig.offline && !SYSConfig.serial) { // disconnected from network
     THEENGS_LOG_WARNING(F("Network disconnected" CR));
@@ -2709,9 +2726,10 @@ void loop() {
 
 #if defined(ESP32) && defined(USE_BLUFI)
   if (SYSConfig.blufi) {
-    if (gatewayState != previousGatewayState) {
+    static GatewayState previousBlufiGatewayState = gatewayState;
+    if (gatewayState != previousBlufiGatewayState) {
       THEENGS_LOG_NOTICE(F("Gateway state changed to: %d" CR), gatewayState);
-      previousGatewayState = gatewayState;
+      previousBlufiGatewayState = gatewayState;
       set_blufi_mfg_data();
     }
   }
@@ -3002,7 +3020,7 @@ String stateMeasures() {
 #ifdef ESP32_ETHERNET
     SYSdata["mac"] = (char*)ETH.macAddress().c_str();
     SYSdata["ip"] = TheengsUtils::ip2CharArray(ETH.localIP());
-    ETH.fullDuplex() ? SYSdata["fd"] = (bool)"true" : SYSdata["fd"] = (bool)"false";
+    SYSdata["fd"] = ETH.fullDuplex();
     SYSdata["linkspeed"] = (int)ETH.linkSpeed();
 #endif
   } else {
@@ -3106,7 +3124,7 @@ bool isAduplicateSignal(uint64_t value) {
 #endif
 
 void receivingDATA(const char* topicOri, const char* datacallback) {
-  std::string strTopicOri = topicOri;
+  std::string strTopicOri = topicOri ? topicOri : "";
   StaticJsonDocument<JSON_MSG_BUFFER_MAX> jsonBuffer;
   JsonObject jsondata = jsonBuffer.to<JsonObject>();
   DeserializationError error = deserializeJson(jsonBuffer, datacallback);
@@ -3359,7 +3377,8 @@ void MQTTHttpsFWUpdate(const char* topicOri, JsonObject& HttpsFwUpdateData) {
       const char* url = HttpsFwUpdateData["url"];
       String systemUrl;
       if (url) {
-        if (!strstr((url + (strlen(url) - 5)), ".bin")) {
+        size_t urlLen = strlen(url);
+        if (urlLen < 5 || !strstr(url + (urlLen - 5), ".bin")) {
           THEENGS_LOG_ERROR(F("Invalid firmware extension" CR));
           gatewayState = GatewayState::ERROR;
           return;
@@ -3439,14 +3458,14 @@ void MQTTHttpsFWUpdate(const char* topicOri, JsonObject& HttpsFwUpdateData) {
 #  endif
 
       } else {
-        WiFiClientSecure update_client;
 #  if !MQTT_BROKER_MODE
         if (cnt_parameters_array[cnt_index].isConnectionSecure) {
           mqtt.reset();
+          eClient.reset();
           mqttSetupPending = true;
-          update_client = *static_cast<WiFiClientSecure*>(eClient.get());
         }
 #  endif
+        WiFiClientSecure update_client;
         TheengsUtils::syncNTP();
 
 #  ifdef ESP32
@@ -3553,7 +3572,7 @@ void XtoSYS(const char* topicOri, JsonObject& SYSdata) { // json object decoding
     bool restartESP = false;
     bool publishState = false;
     THEENGS_LOG_TRACE(F("MQTTtoSYS json" CR));
-    if (SYSdata.containsKey("cmd")) {
+    if (SYSdata.containsKey("cmd") && SYSdata["cmd"].is<const char*>()) {
       const char* cmd = SYSdata["cmd"];
       THEENGS_LOG_NOTICE(F("Command: %s" CR), cmd);
       if (strstr(cmd, restartCmd) != NULL) { //restart
@@ -3620,7 +3639,7 @@ void XtoSYS(const char* topicOri, JsonObject& SYSdata) { // json object decoding
       // over-length MQTT-supplied values up front so a crafted publish cannot
       // leave the destination non-NUL-terminated (which would corrupt the
       // SPIFFS config on the next saveConfig()).
-      if (SYSdata.containsKey("mqtt_topic")) {
+      if (SYSdata.containsKey("mqtt_topic") && SYSdata["mqtt_topic"].is<const char*>()) {
         const char* src = SYSdata["mqtt_topic"];
         if (strlen(src) >= sizeof(mqtt_topic)) {
           THEENGS_LOG_WARNING(F("mqtt_topic too long, ignoring" CR));
@@ -3629,7 +3648,7 @@ void XtoSYS(const char* topicOri, JsonObject& SYSdata) { // json object decoding
         }
       }
 #ifdef ZmqttDiscovery
-      if (SYSdata.containsKey("discovery_prefix")) {
+      if (SYSdata.containsKey("discovery_prefix") && SYSdata["discovery_prefix"].is<const char*>()) {
         const char* src = SYSdata["discovery_prefix"];
         // discovery_prefix is defined in mqttDiscovery.cpp as char[parameters_size + 1].
         if (strlen(src) > parameters_size) {
@@ -3639,7 +3658,7 @@ void XtoSYS(const char* topicOri, JsonObject& SYSdata) { // json object decoding
         }
       }
 #endif
-      if (SYSdata.containsKey("gateway_name")) {
+      if (SYSdata.containsKey("gateway_name") && SYSdata["gateway_name"].is<const char*>()) {
         const char* src = SYSdata["gateway_name"];
         if (strlen(src) >= sizeof(gateway_name)) {
           THEENGS_LOG_WARNING(F("gateway_name too long, ignoring" CR));
@@ -3647,7 +3666,7 @@ void XtoSYS(const char* topicOri, JsonObject& SYSdata) { // json object decoding
           strcpy(gateway_name, src);
         }
       }
-      if (SYSdata.containsKey("gw_pass")) {
+      if (SYSdata.containsKey("gw_pass") && SYSdata["gw_pass"].is<const char*>()) {
         const char* src = SYSdata["gw_pass"];
         if (strlen(src) >= sizeof(ota_pass)) {
           THEENGS_LOG_WARNING(F("gw_pass too long, ignoring" CR));
@@ -3664,7 +3683,7 @@ void XtoSYS(const char* topicOri, JsonObject& SYSdata) { // json object decoding
 
 #if BLEDecryptor
     if (SYSdata.containsKey("ble_aes") || SYSdata.containsKey("ble_aes_keys")) {
-      if (SYSdata.containsKey("ble_aes")) {
+      if (SYSdata.containsKey("ble_aes") && SYSdata["ble_aes"].is<const char*>()) {
         const char* src = SYSdata["ble_aes"];
         if (strlen(src) >= sizeof(ble_aes)) {
           THEENGS_LOG_WARNING(F("ble_aes too long, ignoring" CR));
@@ -3825,9 +3844,11 @@ void XtoSYS(const char* topicOri, JsonObject& SYSdata) { // json object decoding
         gatewayState = GatewayState::OFFLINE;
 // Disconnect MQTT
 #if !MQTT_BROKER_MODE
-        mqtt->disconnect();
+        if (mqtt)
+          mqtt->disconnect();
 #else
-        mqtt->stop();
+        if (mqtt)
+          mqtt->stop();
 #endif
         // Disconnect network
         if (WiFi.status() == WL_CONNECTED)
