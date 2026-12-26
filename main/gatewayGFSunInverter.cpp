@@ -54,11 +54,11 @@ void GFSunInverterDataHandler(GfSun2000Data data) {
 #  ifdef GFSUNINVERTER_DEVEL
   StaticJsonDocument<JSON_MSG_BUFFER> jregisterBuffer;
   JsonObject jregister = jregisterBuffer.to<JsonObject>();
-  char buffer[4];
+  char buffer[8];
   std::map<int16_t, int16_t>::iterator itr;
   for (itr = data.modbusRegistry.begin(); itr != data.modbusRegistry.end(); ++itr) {
     THEENGS_LOG_NOTICE("%d: %d\n", itr->first, itr->second);
-    sprintf(buffer, "%d", itr->first);
+    snprintf(buffer, sizeof(buffer), "%d", itr->first);
     jregister[buffer] = itr->second;
   }
   jdata["register"] = jregister;
@@ -68,9 +68,9 @@ void GFSunInverterDataHandler(GfSun2000Data data) {
 }
 
 void GFSunInverterErrorHandler(int errorId, char* errorMessage) {
-  char buffer[50];
-  sprintf(buffer, "Error response: %02X - %s\n", errorId, errorMessage);
-  THEENGS_LOG_ERROR(buffer);
+  char buffer[128];
+  snprintf(buffer, sizeof(buffer), "Error response: %02X - %s\n", errorId, errorMessage ? errorMessage : "");
+  THEENGS_LOG_ERROR(F("%s"), buffer);
   StaticJsonDocument<JSON_MSG_BUFFER> jdataBuffer;
   JsonObject jdata = jdataBuffer.to<JsonObject>();
   jdata["status"] = "error";

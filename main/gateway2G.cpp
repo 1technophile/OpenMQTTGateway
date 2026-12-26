@@ -34,7 +34,7 @@
 #  include "TheengsCommon.h"
 #  include "config_2G.h"
 
-void signalStrengthAnalysis();
+bool signalStrengthAnalysis();
 void setupGSM(bool deleteSMS);
 
 // Instantiate the library with TxPin, RxPin.
@@ -52,14 +52,22 @@ void setup2G() {
 }
 
 void setupGSM(bool deleteSMS) {
-  THEENGS_LOG_TRACE(F("Init 2G module: %d" CR), _2G_PWR_GPIO);
-  delay(1000);
-  // Power-cycle the module to reset it.
-  A6l.powerCycle(_2G_PWR_GPIO);
-  THEENGS_LOG_NOTICE(F("waiting for network connection at bd: %d" CR), _2G_MODULE_BAUDRATE);
-  A6l.blockUntilReady(_2G_MODULE_BAUDRATE);
-  THEENGS_LOG_NOTICE(F("A6/A7 gsm ready" CR));
-  signalStrengthAnalysis();
+  const int maxRetries = 5;
+  for (int attempt = 0; attempt < maxRetries; attempt++) {
+    THEENGS_LOG_TRACE(F("Init 2G module: %d" CR), _2G_PWR_GPIO);
+    delay(1000);
+    // Power-cycle the module to reset it.
+    A6l.powerCycle(_2G_PWR_GPIO);
+    THEENGS_LOG_NOTICE(F("waiting for network connection at bd: %d" CR), _2G_MODULE_BAUDRATE);
+    A6l.blockUntilReady(_2G_MODULE_BAUDRATE);
+    THEENGS_LOG_NOTICE(F("A6/A7 gsm ready" CR));
+    if (signalStrengthAnalysis()) {
+      break;
+    }
+    if (attempt == maxRetries - 1) {
+      THEENGS_LOG_ERROR(F("2G module signal strength check failed after %d attempts" CR), maxRetries);
+    }
+  }
   delay(1000);
   // deleting all sms
   if (deleteSMS) {
@@ -71,23 +79,27 @@ void setupGSM(bool deleteSMS) {
   }
 }
 
-void signalStrengthAnalysis() {
+bool signalStrengthAnalysis() {
   int signalStrength = 0;
   signalStrength = A6l.getSignalStrength();
   THEENGS_LOG_TRACE(F("Signal strength: %d" CR), signalStrength);
   if (signalStrength < _2G_MIN_SIGNAL || signalStrength > _2G_MAX_SIGNAL) {
     THEENGS_LOG_TRACE(F("Signal too low restart the module" CR));
-    setupGSM(false); // if we are below or above a threshold signal we relaunch the setup of GSM module
+    return false;
   }
+  return true;
 }
 
 bool _2GtoX() {
   // Get the memory locations of unread SMS messages.
-  unreadSMSNum = A6l.getUnreadSMSLocs(unreadSMSLocs, 512);
+  const int maxLocs = sizeof(unreadSMSLocs) / sizeof(unreadSMSLocs[0]);
+  unreadSMSNum = A6l.getUnreadSMSLocs(unreadSMSLocs, maxLocs);
   THEENGS_LOG_TRACE(F("Creating SMS  buffer" CR));
   StaticJsonDocument<JSON_MSG_BUFFER> SMSdataBuffer;
-  JsonObject SMSdata = SMSdataBuffer.to<JsonObject>();
-  for (int i = 0; i < unreadSMSNum; i++) {
+  bool enqueued = false;
+  for (int i = 0; i < unreadSMSNum && i < maxLocs; i++) {
+    SMSdataBuffer.clear();
+    JsonObject SMSdata = SMSdataBuffer.to<JsonObject>();
     THEENGS_LOG_NOTICE(F("New  message at index: %d" CR), unreadSMSNum);
     sms = A6l.readSMS(unreadSMSLocs[i]);
     SMSdata["message"] = (const char*)sms.message.c_str();
@@ -96,9 +108,11 @@ bool _2GtoX() {
     A6l.deleteSMS(unreadSMSLocs[i]); // we delete the SMS received
     THEENGS_LOG_TRACE(F("Adv data 2GtoMQTT" CR));
     SMSdata["origin"] = subject2GtoMQTT;
-    return enqueueJsonObject(SMSdata);
+    if (enqueueJsonObject(SMSdata)) {
+      enqueued = true;
+    }
   }
-  return false;
+  return enqueued;
 }
 #  if simpleReceiving
 void Xto2G(const char* topicOri, const char* datacallback) {
