@@ -149,18 +149,27 @@ void SERIALtoX() {
     THEENGS_LOG_TRACE(F("SERIALtoMQTT" CR));
     static char SERIALdata[MAX_INPUT];
     static unsigned int input_pos = 0;
-    static char inChar;
+    char inChar = 0;
+    unsigned long lastReadTime = millis();
+    const unsigned long serialReadTimeout = 100; // ms idle timeout between bytes
     do {
       if (SERIALStream->available()) {
         inChar = SERIALStream->read();
         SERIALdata[input_pos] = inChar;
         input_pos++;
+        lastReadTime = millis();
+      } else if (millis() - lastReadTime >= serialReadTimeout) {
+        THEENGS_LOG_WARNING(F("SERIAL read timeout" CR));
+        break;
+      } else {
+        delay(1);
       }
-    } while (inChar != SERIALInPost && input_pos < MAX_INPUT);
-    SERIALdata[input_pos] = 0;
-    input_pos = 0;
+    } while (inChar != SERIALInPost && input_pos < MAX_INPUT - 1);
+    SERIALdata[input_pos] = '\0';
 
-    char* output = SERIALdata + sizeof(SERIALPre) - 1;
+    const size_t prefixLen = sizeof(SERIALPre) - 1;
+    char* output = (input_pos >= prefixLen && prefixLen < MAX_INPUT) ? (SERIALdata + prefixLen) : SERIALdata;
+    input_pos = 0;
     THEENGS_LOG_NOTICE(F("SERIAL data: %s" CR), output);
     pub(subjectSERIALtoMQTT, output);
   }
@@ -240,9 +249,10 @@ void SERIALtoX() {
 
       if (err == DeserializationError::Ok) {
         // Check if this is a heartbeat message
-        if (SERIALdata.containsKey("type") && strcmp(SERIALdata["type"], "heartbeat") == 0) {
+        const char* msgType = SERIALdata["type"].as<const char*>();
+        if (msgType != nullptr && strcmp(msgType, "heartbeat") == 0) {
           handleHeartbeat();
-        } else if (SERIALdata.containsKey("type") && strcmp(SERIALdata["type"], "heartbeat_ack") == 0) {
+        } else if (msgType != nullptr && strcmp(msgType, "heartbeat_ack") == 0) {
           lastHeartbeatAckReceived = now;
           receiverReady = true;
           THEENGS_LOG_NOTICE(F("Heartbeat ack received" CR));
