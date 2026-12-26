@@ -458,46 +458,47 @@ void createOrUpdateDevice(const char* mac, uint8_t flags, int model, int mac_typ
 }
 
 void updateDevicesStatus() {
+#  if BLEDecoder
+  static unsigned long lastUpdateCheck = 0;
+  unsigned long now = millis();
+  if ((unsigned long)(now - lastUpdateCheck) < 1000) {
+    return;
+  }
+  lastUpdateCheck = now;
+
   for (vector<BLEdevice*>::iterator it = devices.begin(); it != devices.end(); ++it) {
     BLEdevice* p = *it;
-    unsigned long now = millis();
-    // Check for tracker status
-    bool isTracker = false;
-#  if BLEDecoder
-    std::string tag = decoder.getTheengAttribute(p->sensorModel_id, "tag");
-    if (tag.length() >= 4) {
-      isTracker = checkIfIsTracker(tag[3]);
+    if (p->lastUpdate == 0 || p->sensorModel_id == UNKWNON_MODEL) {
+      continue;
     }
-    // Device tracker devices
-    if (isTracker) { // We apply the offline status only for tracking device, can be extended further to all the devices
-      if ((p->lastUpdate != 0) && (p->lastUpdate < (now - BTConfig.presenceAwayTimer) && (now > BTConfig.presenceAwayTimer)) &&
-          (BTConfig.ignoreWBlist || ((!oneWhite || isWhite(p)) && !isBlack(p)))) { // Only if WBlist is disabled OR ((no white MAC OR this MAC is white) AND not a black listed MAC)) {
-        StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
-        JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
-        BLEdata["id"] = p->macAdr;
-        BLEdata["state"] = "offline";
-        buildTopicFromId(BLEdata, subjectBTtoMQTT);
-        enqueueJsonObject(BLEdata, QueueSemaphoreTimeOutTask);
-        // We set the lastUpdate to 0 to avoid replublishing the offline state
-        p->lastUpdate = 0;
+    bool awayExpired = (now > BTConfig.presenceAwayTimer) && (p->lastUpdate < (now - BTConfig.presenceAwayTimer));
+    bool movingExpired = (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::BC08) &&
+                         (now > BTConfig.movingTimer) && (p->lastUpdate < (now - BTConfig.movingTimer));
+    if (!awayExpired && !movingExpired) {
+      continue;
+    }
+    if (!BTConfig.ignoreWBlist && ((oneWhite && !isWhite(p)) || isBlack(p))) { // Only if WBlist is disabled OR ((no white MAC OR this MAC is white) AND not a black listed MAC)
+      continue;
+    }
+    bool shouldPublishOffline = movingExpired;
+    if (!shouldPublishOffline && awayExpired) {
+      std::string tag = decoder.getTheengAttribute(p->sensorModel_id, "tag");
+      if (tag.length() >= 4) {
+        shouldPublishOffline = checkIfIsTracker(tag[3]);
       }
     }
-    // Moving detection devices (devices with an accelerometer)
-    if (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::BC08) {
-      if ((p->lastUpdate != 0) && (p->lastUpdate < (now - BTConfig.movingTimer) && (now > BTConfig.movingTimer)) &&
-          (BTConfig.ignoreWBlist || ((!oneWhite || isWhite(p)) && !isBlack(p)))) { // Only if WBlist is disabled OR ((no white MAC OR this MAC is white) AND not a black listed MAC)) {
-        StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
-        JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
-        BLEdata["id"] = p->macAdr;
-        BLEdata["state"] = "offline";
-        buildTopicFromId(BLEdata, subjectBTtoMQTT);
-        enqueueJsonObject(BLEdata, QueueSemaphoreTimeOutTask);
-        // We set the lastUpdate to 0 to avoid replublishing the offline state
-        p->lastUpdate = 0;
-      }
+    if (shouldPublishOffline) {
+      StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
+      JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
+      BLEdata["id"] = p->macAdr;
+      BLEdata["state"] = "offline";
+      buildTopicFromId(BLEdata, subjectBTtoMQTT);
+      enqueueJsonObject(BLEdata, QueueSemaphoreTimeOutTask);
+      // We set the lastUpdate to 0 to avoid replublishing the offline state
+      p->lastUpdate = 0;
     }
-#  endif
   }
+#  endif
 }
 
 void dumpDevices() {
@@ -643,6 +644,9 @@ static int taskCore = 0;
 
 class ScanCallbacks : public NimBLEScanCallbacks {
   void onResult(const NimBLEAdvertisedDevice* advertisedDevice) {
+    if (!advertisedDevice || abs((int)advertisedDevice->getRSSI()) >= abs(BTConfig.minRssi)) {
+      return;
+    }
     NimBLEAdvertisedDevice* ad = new NimBLEAdvertisedDevice(*advertisedDevice);
     if (xQueueSend(BLEQueue, &ad, 0) != pdTRUE) {
       THEENGS_LOG_ERROR(F("BLEQueue full" CR));
@@ -707,32 +711,42 @@ void procBLETask(void* pvParameters) {
       }
 
       if (BTConfig.ignoreWBlist || ((!oneWhite || isWhite(device)) && !isBlack(device))) { // Only if WBlist is disabled OR ((no white MAC OR this MAC is white) AND not a black listed MAC)
-        if (advertisedDevice->haveName())
-          BLEdata["name"] = (char*)advertisedDevice->getName().c_str();
-        if (advertisedDevice->haveManufacturerData()) {
-          BLEdata["manufacturerdata"] = NimBLEUtils::dataToHexString((uint8_t*)advertisedDevice->getManufacturerData().data(),
-                                                                     advertisedDevice->getManufacturerData().length());
-        }
-        BLEdata["rssi"] = (int)advertisedDevice->getRSSI();
-        if (advertisedDevice->haveTXPower())
-          BLEdata["txpower"] = (int8_t)advertisedDevice->getTXPower();
-        if (BTConfig.presenceEnable) {
-          hass_presence(BLEdata); // with either only sensors or not we can use it for home assistant room presence component
-        }
+        auto populateBLEData = [&](JsonObject& target, bool includeHeader) {
+          if (includeHeader) {
+            target["id"] = advertisedDevice->getAddress().toString();
+            target["mac_type"] = advertisedDevice->getAddress().getType();
+            target["adv_type"] = advertisedDevice->getAdvType();
+          }
+          if (advertisedDevice->haveName())
+            target["name"] = (char*)advertisedDevice->getName().c_str();
+          if (advertisedDevice->haveManufacturerData()) {
+            target["manufacturerdata"] = NimBLEUtils::dataToHexString((uint8_t*)advertisedDevice->getManufacturerData().data(),
+                                                                      advertisedDevice->getManufacturerData().length());
+          }
+          target["rssi"] = (int)advertisedDevice->getRSSI();
+          if (advertisedDevice->haveTXPower())
+            target["txpower"] = (int8_t)advertisedDevice->getTXPower();
+          if (BTConfig.presenceEnable) {
+            hass_presence(target); // with either only sensors or not we can use it for home assistant room presence component
+          }
+        };
+        populateBLEData(BLEdata, false);
         if (advertisedDevice->haveServiceData()) {
           int serviceDataCount = advertisedDevice->getServiceDataCount();
           THEENGS_LOG_TRACE(F("Get services data number: %d" CR), serviceDataCount);
           for (int j = 0; j < serviceDataCount; j++) {
-            StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBufferTemp;
-            JsonObject BLEdataTemp = BLEdataBufferTemp.to<JsonObject>();
-            BLEdataBufferTemp = BLEdataBuffer;
+            if (j > 0) {
+              BLEdataBuffer.clear();
+              BLEdata = BLEdataBuffer.to<JsonObject>();
+              populateBLEData(BLEdata, true);
+            }
             std::string service_data = convertServiceData(advertisedDevice->getServiceData(j));
             THEENGS_LOG_TRACE(F("Service data: %s" CR), service_data.c_str());
             std::string serviceDatauuid = advertisedDevice->getServiceDataUUID(j).toString();
             THEENGS_LOG_TRACE(F("Service data UUID: %s" CR), (char*)serviceDatauuid.c_str());
-            BLEdataTemp["servicedata"] = (char*)service_data.c_str();
-            BLEdataTemp["servicedatauuid"] = (char*)serviceDatauuid.c_str();
-            PublishDeviceData(BLEdataTemp);
+            BLEdata["servicedata"] = (char*)service_data.c_str();
+            BLEdata["servicedatauuid"] = (char*)serviceDatauuid.c_str();
+            PublishDeviceData(BLEdata);
           }
         } else {
           PublishDeviceData(BLEdata);
@@ -1300,14 +1314,27 @@ void launchBTDiscovery(bool overrideDiscovery) {}
 
 #  if BLEDecryptor || BLEDecoder
 // ** TODO - Hex string to bytes, there is probably a function for this already just need to find it
-int hexToBytes(String hex, uint8_t* out, size_t maxLen) {
-  int len = hex.length();
-  int bytesToWrite = min(len / 2, (int)maxLen);
+static uint8_t hexNibble(char c) {
+  if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
+  if (c >= 'a' && c <= 'f') return (uint8_t)(c - 'a' + 10);
+  if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
+  return 0;
+}
+
+int hexToBytes(const char* hex, uint8_t* out, size_t maxLen) {
+  if (!hex) return 0;
+  size_t len = strlen(hex);
   if (len % 2) return -1; // Odd length is invalid
-  for (int i = 0, j = 0; j < bytesToWrite; i += 2, j++) {
-    out[j] = (uint8_t)strtol(hex.substring(i, i + 2).c_str(), nullptr, 16);
+  size_t bytesToWrite = len / 2;
+  if (bytesToWrite > maxLen) bytesToWrite = maxLen;
+  for (size_t i = 0, j = 0; j < bytesToWrite; i += 2, j++) {
+    out[j] = (uint8_t)((hexNibble(hex[i]) << 4) | hexNibble(hex[i + 1]));
   }
-  return bytesToWrite;
+  return (int)bytesToWrite;
+}
+
+int hexToBytes(const String& hex, uint8_t* out, size_t maxLen) {
+  return hexToBytes(hex.c_str(), out, maxLen);
 }
 // Reverse bytes
 void reverseBytes(uint8_t* data, size_t length) {
@@ -1365,7 +1392,7 @@ int decodeBatteryMonitorAdvert(JsonObject& BLEdata) {
   uint8_t macAddress[6];
   uint8_t ciphertext[16];
   uint8_t plaintext[16];
-  if (hexToBytes(macWOdots, macAddress, 6) != 6 || hexToBytes(String(manufacturerdata), ciphertext, 16) != 16) {
+  if (hexToBytes(macWOdots, macAddress, 6) != 6 || hexToBytes(manufacturerdata, ciphertext, 16) != 16) {
     return -1;
   }
   uint8_t reversedMac[6];
@@ -1437,7 +1464,7 @@ void process_bledata(JsonObject& BLEdata) {
     int bleaeskeylength = 0;
     if (ble_aes_keys.containsKey(macWOdots)) {
       THEENGS_LOG_TRACE(F("[BLEDecryptor] Custom AES key %s" CR), ble_aes_keys[macWOdots].as<const char*>());
-      bleaeskeylength = hexToBytes(ble_aes_keys[macWOdots], bleaeskey, 16);
+      bleaeskeylength = hexToBytes(ble_aes_keys[macWOdots].as<const char*>(), bleaeskey, 16);
     } else if (strlen(ble_aes) >= 32) {
       THEENGS_LOG_TRACE(F("[BLEDecryptor] Default AES key" CR));
       bleaeskeylength = hexToBytes(ble_aes, bleaeskey, 16);
@@ -1466,13 +1493,13 @@ void process_bledata(JsonObject& BLEdata) {
       int maclen = hexToBytes(macWOdots, macAddress, 6);
 
       unsigned char servicedata[16];
-      int servicedatalen = hexToBytes(BLEdata["servicedata"].as<String>(), servicedata, 16);
+      int servicedatalen = hexToBytes(BLEdata["servicedata"].as<const char*>(), servicedata, 16);
       nonce[6] = servicedatalen + 3; // 1 byte : length of (service data + type and UUID)
       nonce[7] = 0x16; // 1 byte : "16" -> AD type for "Service Data - 16-bit UUID"
       nonce[8] = 0x1A; // 2 bytes: "1a18" -> UUID 181a in little-endian
       nonce[9] = 0x18; //
       unsigned char ctr[1]; // 1 byte : counter
-      int ctrlen = hexToBytes(BLEdata["ctr"].as<String>(), ctr, 1);
+      int ctrlen = hexToBytes(BLEdata["ctr"].as<const char*>(), ctr, 1);
       if (ctrlen != 1) {
         THEENGS_LOG_ERROR(F("[BLEDecryptor] Invalid counter length %d" CR), ctrlen);
         return;
@@ -1489,7 +1516,7 @@ void process_bledata(JsonObject& BLEdata) {
       nonce[7] = 0xFC;
       nonce[8] = 0x41; // BTHome Device Data encrypted payload byte
       unsigned char ctr[4]; // Counter
-      int ctrlen = hexToBytes(BLEdata["ctr"].as<String>(), ctr, 4);
+      int ctrlen = hexToBytes(BLEdata["ctr"].as<const char*>(), ctr, 4);
       if (ctrlen != 4) {
         THEENGS_LOG_ERROR(F("[BLEDecryptor] Invalid counter length %d" CR), ctrlen);
         return;
@@ -1505,7 +1532,7 @@ void process_bledata(JsonObject& BLEdata) {
       // end of the 16-byte `nonce` array on every Victron-encrypted advert;
       // memset below already zeroes the whole buffer, so the typo was dead.)
       unsigned char iv[2];
-      int ivlen = hexToBytes(BLEdata["ctr"].as<String>(), iv, 2);
+      int ivlen = hexToBytes(BLEdata["ctr"].as<const char*>(), iv, 2);
       if (ivlen != 2) {
         THEENGS_LOG_ERROR(F("[BLEDecryptor] Invalid iv length %d" CR), ivlen);
         return;
@@ -1518,10 +1545,10 @@ void process_bledata(JsonObject& BLEdata) {
     }
 
     // Ciphertext to bytes
-    String cipherHex = BLEdata["cipher"].as<String>();
-    int cipherlen = cipherHex.length() / 2; // Number of bytes in ciphertext
+    const char* cipherHex = BLEdata["cipher"].as<const char*>();
+    int cipherlen = cipherHex ? (int)strlen(cipherHex) / 2 : 0; // Number of bytes in ciphertext
     unsigned char ciphertext[cipherlen];
-    int ciphertextlen = hexToBytes(BLEdata["cipher"].as<String>(), ciphertext, cipherlen);
+    int ciphertextlen = hexToBytes(cipherHex, ciphertext, cipherlen);
     unsigned char decrypted[cipherlen];
 
     // Decrypt ciphertext
@@ -1536,7 +1563,7 @@ void process_bledata(JsonObject& BLEdata) {
 
       // Message Integrity Check (MIC)
       unsigned char mic[4];
-      int miclen = hexToBytes(BLEdata["mic"].as<String>(), mic, 4);
+      int miclen = hexToBytes(BLEdata["mic"].as<const char*>(), mic, 4);
       if (miclen != 4) {
         THEENGS_LOG_ERROR(F("[BLEDecryptor] Invalid MIC length %d" CR), miclen);
         return;
@@ -1614,7 +1641,7 @@ void process_bledata(JsonObject& BLEdata) {
 
       // Build new manufacturerdata
       unsigned char manufacturerdata[10 + ciphertextlen];
-      int manufacturerdatalen = hexToBytes(BLEdata["manufacturerdata"].as<String>(), manufacturerdata, 10);
+      int manufacturerdatalen = hexToBytes(BLEdata["manufacturerdata"].as<const char*>(), manufacturerdata, 10);
       manufacturerdata[2] = 0x11; // Replace byte 2 with "11" indicate decrypted data
       manufacturerdata[7] = 0xff; // Replace byte 7 with "ff" to indicate decrypted data
       manufacturerdata[8] = 0xff; // Replace byte 8 with "ff" to indicate decrypted data
