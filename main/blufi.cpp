@@ -48,6 +48,9 @@ static esp_timer_handle_t connection_timer = nullptr;
 static NimBLEOta* pNimBLEOta;
 static NimBLECharacteristic* pCommandCharacteristic;
 static NimBLECharacteristic* pRecvFwCharacteristic;
+static uint16_t blufi_conn_id = 0xFFFF;
+static ble_gap_conn_desc blufi_conn_desc = {};
+static bool has_blufi_conn_desc = false;
 
 #  ifndef BLUFI_MFG_ID
 #    define BLUFI_MFG_ID 0xFFFF // Default Manufacturer ID if not defined
@@ -142,21 +145,42 @@ void receivingCommandTask(void* pvParameters) {
 
 // We create a task to remove the load from the Bluetooth task
 void createReceivingCommandTask(uint8_t* data, uint32_t data_len) {
+  if (!data || data_len == 0) {
+    return;
+  }
   // Allocate memory for task data and copy over the data
-  ReceivingCommandTaskData* taskData = new ReceivingCommandTaskData;
+  ReceivingCommandTaskData* taskData = new (std::nothrow) ReceivingCommandTaskData;
+  if (!taskData) {
+    THEENGS_LOG_ERROR(F("Failed to allocate ReceivingCommandTaskData" CR));
+    return;
+  }
   taskData->data = static_cast<uint8_t*>(malloc(data_len));
+  if (!taskData->data) {
+    THEENGS_LOG_ERROR(F("Failed to allocate %u bytes for ReceivingCommandTaskData" CR), data_len);
+    delete taskData;
+    return;
+  }
   memcpy(taskData->data, data, data_len);
   taskData->data_len = data_len;
 
   // Create the task
-  xTaskCreate(receivingCommandTask, "ReceivingCmdTask", 10000, taskData, 5, NULL);
+  if (xTaskCreate(receivingCommandTask, "ReceivingCmdTask", 10000, taskData, 5, NULL) != pdPASS) {
+    THEENGS_LOG_ERROR(F("Failed to create ReceivingCmdTask" CR));
+    free(taskData->data);
+    delete taskData;
+  }
 }
 
 void sendCustomDataNotification(const char* message) {
-  if (!omg_blufi_ble_connected) {
+  if (!omg_blufi_ble_connected || !message) {
     return;
   }
   size_t messageLength = strlen(message);
+  if (messageLength > UINT8_MAX) {
+    THEENGS_LOG_WARNING(F("BluFi custom data notification truncated from %u to %u bytes" CR),
+                        static_cast<unsigned>(messageLength), static_cast<unsigned>(UINT8_MAX));
+    messageLength = UINT8_MAX;
+  }
   uint8_t notification[messageLength + 4];
   notification[0] = getTypeValue(DATA_PACKAGE_VALUE, DATA_SUBTYPE_CUSTOM_DATA);
   notification[1] = FRAME_CTRL_DEFAULT;
@@ -257,10 +281,20 @@ static void example_event_callback(esp_blufi_cb_event_t event, esp_blufi_cb_para
       gatewayState = GatewayState::ONBOARDING;
       omg_blufi_ble_connected = true;
       restart_connection_timer();
-      ble_gap_conn_find(param->connect.conn_id, &desc);
-      // Blufi dosn't provide a callback for subscribe so we emulate it here.
-      pCommandCharacteristic->getCallbacks()->onSubscribe(pCommandCharacteristic, *(NimBLEConnInfo*)&desc, 2);
-      pRecvFwCharacteristic->getCallbacks()->onSubscribe(pRecvFwCharacteristic, *(NimBLEConnInfo*)&desc, 2);
+      blufi_conn_id = param->connect.conn_id;
+      if (ble_gap_conn_find(param->connect.conn_id, &desc) == 0) {
+        blufi_conn_desc = desc;
+        has_blufi_conn_desc = true;
+        // Blufi dosn't provide a callback for subscribe so we emulate it here.
+        if (pCommandCharacteristic && pCommandCharacteristic->getCallbacks()) {
+          pCommandCharacteristic->getCallbacks()->onSubscribe(pCommandCharacteristic, *(NimBLEConnInfo*)&desc, 2);
+        }
+        if (pRecvFwCharacteristic && pRecvFwCharacteristic->getCallbacks()) {
+          pRecvFwCharacteristic->getCallbacks()->onSubscribe(pRecvFwCharacteristic, *(NimBLEConnInfo*)&desc, 2);
+        }
+      } else {
+        THEENGS_LOG_ERROR(F("Failed to find BLE connection desc for conn_id %u" CR), param->connect.conn_id);
+      }
       esp_blufi_adv_stop();
       blufi_security_init();
       break;
@@ -277,9 +311,17 @@ static void example_event_callback(esp_blufi_cb_event_t event, esp_blufi_cb_para
       } else {
         gatewayState = GatewayState::OFFLINE;
       }
-      ble_gap_conn_find(param->connect.conn_id, &desc);
-      pCommandCharacteristic->getCallbacks()->onSubscribe(pCommandCharacteristic, *(NimBLEConnInfo*)&desc, 0);
-      pRecvFwCharacteristic->getCallbacks()->onSubscribe(pRecvFwCharacteristic, *(NimBLEConnInfo*)&desc, 0);
+      if ((blufi_conn_id != 0xFFFF && ble_gap_conn_find(blufi_conn_id, &desc) == 0) || has_blufi_conn_desc) {
+        const ble_gap_conn_desc& connDesc = has_blufi_conn_desc ? blufi_conn_desc : desc;
+        if (pCommandCharacteristic && pCommandCharacteristic->getCallbacks()) {
+          pCommandCharacteristic->getCallbacks()->onSubscribe(pCommandCharacteristic, *(NimBLEConnInfo*)&connDesc, 0);
+        }
+        if (pRecvFwCharacteristic && pRecvFwCharacteristic->getCallbacks()) {
+          pRecvFwCharacteristic->getCallbacks()->onSubscribe(pRecvFwCharacteristic, *(NimBLEConnInfo*)&connDesc, 0);
+        }
+      }
+      has_blufi_conn_desc = false;
+      blufi_conn_id = 0xFFFF;
       blufi_security_deinit();
       start_blufi_advertising();
       break;
@@ -399,11 +441,12 @@ void wifi_event_handler(arduino_event_id_t event) {
       break;
     }
     case ARDUINO_EVENT_WIFI_SCAN_DONE: {
-      uint16_t apCount = WiFi.scanComplete();
-      if (apCount == 0) {
-        THEENGS_LOG_ERROR(F("No AP found" CR));
+      int16_t scanResult = WiFi.scanComplete();
+      if (scanResult <= 0) {
+        THEENGS_LOG_ERROR(F("WiFi scan failed or no AP found (%d)" CR), scanResult);
         break;
       }
+      uint16_t apCount = static_cast<uint16_t>(scanResult);
       THEENGS_LOG_TRACE(F("AP found, count: %d" CR), apCount);
       esp_blufi_ap_record_t* blufi_ap_list = (esp_blufi_ap_record_t*)malloc(apCount * sizeof(esp_blufi_ap_record_t));
       if (!blufi_ap_list) {
