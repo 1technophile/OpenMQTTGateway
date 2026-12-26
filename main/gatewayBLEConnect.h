@@ -12,9 +12,15 @@ public:
   TaskHandle_t m_taskHandle = nullptr;
   zBLEConnect(NimBLEAddress& addr) {
     m_pClient = NimBLEDevice::createClient(addr);
-    m_pClient->setConnectTimeout(5000);
+    if (m_pClient) {
+      m_pClient->setConnectTimeout(5000);
+    }
   }
-  virtual ~zBLEConnect() { NimBLEDevice::deleteClient(m_pClient); }
+  virtual ~zBLEConnect() {
+    if (m_pClient) {
+      NimBLEDevice::deleteClient(m_pClient);
+    }
+  }
   virtual bool writeData(BLEAction* action);
   virtual bool readData(BLEAction* action);
   virtual bool processActions(std::vector<BLEAction>& actions);
@@ -90,7 +96,7 @@ public:
 };
 
 class SBS1_connect : public zBLEConnect {
-  uint8_t m_notifyVal;
+  uint8_t m_notifyVal = 0;
   void notifyCB(NimBLERemoteCharacteristic* pChar, uint8_t* pData, size_t length, bool isNotify);
 
 public:
@@ -99,7 +105,7 @@ public:
 };
 
 class SBBT_connect : public zBLEConnect {
-  uint8_t m_notifyVal;
+  uint8_t m_notifyVal = 0;
   void notifyCB(NimBLERemoteCharacteristic* pChar, uint8_t* pData, size_t length, bool isNotify);
 
 public:
@@ -108,7 +114,7 @@ public:
 };
 
 class SBCU_connect : public zBLEConnect {
-  uint8_t m_notifyVal;
+  uint8_t m_notifyVal = 0;
   void notifyCB(NimBLERemoteCharacteristic* pChar, uint8_t* pData, size_t length, bool isNotify);
 
 public:

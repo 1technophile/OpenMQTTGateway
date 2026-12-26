@@ -8,6 +8,7 @@
 
 extern std::vector<BLEdevice*> devices;
 extern bool BTProcessLock;
+extern SemaphoreHandle_t semaphoreCreateOrUpdateDevice;
 
 NimBLERemoteCharacteristic* zBLEConnect::getCharacteristic(const NimBLEUUID& service,
                                                            const NimBLEUUID& characteristic) {
@@ -77,6 +78,9 @@ bool zBLEConnect::readData(BLEAction* action) {
 
 bool zBLEConnect::processActions(std::vector<BLEAction>& actions) {
   bool result = false;
+  if (!m_pClient) {
+    return false;
+  }
   if (actions.size() > 0) {
     for (auto& it : actions) {
       if (NimBLEAddress(it.addr) == m_pClient->getPeerAddress()) {
@@ -100,12 +104,21 @@ bool zBLEConnect::processActions(std::vector<BLEAction>& actions) {
                 break;
               }
               case BLE_VAL_INT: {
-                int ival = *(int*)it.value.data();
+                int ival = 0;
+                if (it.value.size() >= sizeof(int)) {
+                  memcpy(&ival, it.value.data(), sizeof(int));
+                } else if (it.value.size() > 0) {
+                  memcpy(&ival, it.value.data(), it.value.size());
+                }
                 BLEdata["read"] = ival;
                 break;
               }
               case BLE_VAL_FLOAT: {
-                float fval = *(double*)it.value.data();
+                double dval = 0.0;
+                if (it.value.size() >= sizeof(double)) {
+                  memcpy(&dval, it.value.data(), sizeof(double));
+                }
+                float fval = (float)dval;
                 BLEdata["read"] = fval;
                 break;
               }
@@ -142,19 +155,23 @@ void LYWSD03MMC_connect::notifyCB(NimBLERemoteCharacteristic* pChar, uint8_t* pD
       DynamicJsonDocument BLEdataBuffer(JSON_MSG_BUFFER);
       JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
       auto mac_addr = m_pClient->getPeerAddress().toString();
-      for (std::vector<BLEdevice*>::iterator it = devices.begin(); it != devices.end(); ++it) {
-        BLEdevice* p = *it;
-        if (p->macAdr == mac_addr) {
-          if (p->sensorModel_id == BLEconectable::id::LYWSD03MMC)
-            BLEdata["model"] = "LYWSD03MMC";
-          else if (p->sensorModel_id == BLEconectable::id::MHO_C401)
-            BLEdata["model"] = "MHO-C401";
+      if (xSemaphoreTake(semaphoreCreateOrUpdateDevice, pdMS_TO_TICKS(QueueSemaphoreTimeOutTask)) == pdTRUE) {
+        for (std::vector<BLEdevice*>::iterator it = devices.begin(); it != devices.end(); ++it) {
+          BLEdevice* p = *it;
+          if (p->macAdr == mac_addr) {
+            if (p->sensorModel_id == BLEconectable::id::LYWSD03MMC)
+              BLEdata["model"] = "LYWSD03MMC";
+            else if (p->sensorModel_id == BLEconectable::id::MHO_C401)
+              BLEdata["model"] = "MHO-C401";
+          }
         }
+        xSemaphoreGive(semaphoreCreateOrUpdateDevice);
       }
       BLEdata["id"] = mac_addr;
-      THEENGS_LOG_TRACE(F("Device identified in CB: %s" CR), mac_addr);
-      BLEdata["tempc"] = (float)((pData[0] | (pData[1] << 8)) * 0.01);
-      BLEdata["tempf"] = (float)(convertTemp_CtoF((pData[0] | (pData[1] << 8)) * 0.01));
+      THEENGS_LOG_TRACE(F("Device identified in CB: %s" CR), mac_addr.c_str());
+      int16_t rawTemp = (int16_t)(pData[0] | (pData[1] << 8));
+      BLEdata["tempc"] = (float)(rawTemp * 0.01);
+      BLEdata["tempf"] = (float)(convertTemp_CtoF(rawTemp * 0.01));
       BLEdata["hum"] = (float)(pData[2]);
       BLEdata["volt"] = (float)(((pData[4] * 256) + pData[3]) / 1000.0);
       BLEdata["batt"] = (float)(((((pData[4] * 256) + pData[3]) / 1000.0) - 2.1) * 100);
@@ -178,16 +195,15 @@ void LYWSD03MMC_connect::publishData() {
 
   if (pChar && pChar->canNotify()) {
     THEENGS_LOG_TRACE(F("Registering notification" CR));
+    m_taskHandle = xTaskGetCurrentTaskHandle();
     if (pChar->subscribe(true, std::bind(&LYWSD03MMC_connect::notifyCB, this,
                                          std::placeholders::_1, std::placeholders::_2,
                                          std::placeholders::_3, std::placeholders::_4))) {
-      m_taskHandle = xTaskGetCurrentTaskHandle();
-      if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT)) == pdFALSE) {
-        m_taskHandle = nullptr;
-      }
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT));
     } else {
       THEENGS_LOG_NOTICE(F("Failed registering notification" CR));
     }
+    m_taskHandle = nullptr;
   }
 }
 
@@ -214,7 +230,7 @@ void DT24_connect::notifyCB(NimBLERemoteCharacteristic* pChar, uint8_t* pData, s
       auto mac_address = m_pClient->getPeerAddress().toString();
       BLEdata["model"] = "DT24";
       BLEdata["id"] = mac_address;
-      THEENGS_LOG_TRACE(F("Device identified in CB: %s" CR), mac_address);
+      THEENGS_LOG_TRACE(F("Device identified in CB: %s" CR), mac_address.c_str());
       BLEdata["volt"] = (float)(((m_data[4] * 256 * 256) + (m_data[5] * 256) + m_data[6]) / 10.0);
       BLEdata["current"] = (float)(((m_data[7] * 256 * 256) + (m_data[8] * 256) + m_data[9]) / 1000.0);
       BLEdata["power"] = (float)(((m_data[10] * 256 * 256) + (m_data[11] * 256) + m_data[12]) / 10.0);
@@ -242,16 +258,15 @@ void DT24_connect::publishData() {
 
   if (pChar && pChar->canNotify()) {
     THEENGS_LOG_TRACE(F("Registering notification" CR));
+    m_taskHandle = xTaskGetCurrentTaskHandle();
     if (pChar->subscribe(true, std::bind(&DT24_connect::notifyCB, this,
                                          std::placeholders::_1, std::placeholders::_2,
                                          std::placeholders::_3, std::placeholders::_4))) {
-      m_taskHandle = xTaskGetCurrentTaskHandle();
-      if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT)) == pdFALSE) {
-        m_taskHandle = nullptr;
-      }
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT));
     } else {
       THEENGS_LOG_NOTICE(F("Failed registering notification" CR));
     }
+    m_taskHandle = nullptr;
   }
 }
 
@@ -310,16 +325,15 @@ void BM2_connect::publishData() {
 
   if (pChar && pChar->canNotify()) {
     THEENGS_LOG_TRACE(F("Registering notification" CR));
+    m_taskHandle = xTaskGetCurrentTaskHandle();
     if (pChar->subscribe(true, std::bind(&BM2_connect::notifyCB, this,
                                          std::placeholders::_1, std::placeholders::_2,
                                          std::placeholders::_3, std::placeholders::_4))) {
-      m_taskHandle = xTaskGetCurrentTaskHandle();
-      if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT)) == pdFALSE) {
-        m_taskHandle = nullptr;
-      }
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT));
     } else {
       THEENGS_LOG_NOTICE(F("Failed registering notification" CR));
     }
+    m_taskHandle = nullptr;
   }
 }
 
@@ -435,6 +449,7 @@ void BM6_connect::publishData() {
   if (pCharWrite && (pCharWrite->canWrite() || pCharWrite->canWriteNoResponse()) &&
       pCharNotify && pCharNotify->canNotify()) {
     THEENGS_LOG_TRACE(F("Registering notification" CR));
+    m_taskHandle = xTaskGetCurrentTaskHandle();
     if (pCharNotify->subscribe(true, std::bind(&BM6_connect::notifyCB, this,
                                                std::placeholders::_1, std::placeholders::_2,
                                                std::placeholders::_3, std::placeholders::_4))) {
@@ -451,16 +466,14 @@ void BM6_connect::publishData() {
       mbedtls_aes_free(&aes);
 
       if (pCharWrite->writeValue(command_encrypted, 16, true)) { // Use write with response
-        m_taskHandle = xTaskGetCurrentTaskHandle();
-        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT)) == pdFALSE) {
-          m_taskHandle = nullptr;
-        }
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT));
       } else {
         THEENGS_LOG_NOTICE(F("Failed to send command" CR));
       }
     } else {
       THEENGS_LOG_NOTICE(F("Failed registering notification" CR));
     }
+    m_taskHandle = nullptr;
   }
 }
 
@@ -478,17 +491,19 @@ void HHCCJCY01HHCC_connect::publishData() {
     int batteryValue = -1;
     NimBLERemoteCharacteristic* pChar2 = getCharacteristic(serviceUUID, charUUID2);
     if (pChar2) {
-      std::string value;
-      value = pChar2->readValue();
-      const char* val2 = value.c_str();
-      batteryValue = val2[0];
-      DynamicJsonDocument BLEdataBuffer(JSON_MSG_BUFFER);
-      JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
-      BLEdata["model"] = "HHCCJCY01HHCC";
-      BLEdata["id"] = m_pClient->getPeerAddress().toString();
-      BLEdata["batt"] = (int)batteryValue;
-      buildTopicFromId(BLEdata, subjectBTtoMQTT);
-      enqueueJsonObject(BLEdata, QueueSemaphoreTimeOutTask);
+      std::string value = pChar2->readValue();
+      if (!value.empty()) {
+        batteryValue = static_cast<uint8_t>(value[0]);
+        DynamicJsonDocument BLEdataBuffer(JSON_MSG_BUFFER);
+        JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
+        BLEdata["model"] = "HHCCJCY01HHCC";
+        BLEdata["id"] = m_pClient->getPeerAddress().toString();
+        BLEdata["batt"] = (int)batteryValue;
+        buildTopicFromId(BLEdata, subjectBTtoMQTT);
+        enqueueJsonObject(BLEdata, QueueSemaphoreTimeOutTask);
+      } else {
+        THEENGS_LOG_NOTICE(F("Empty battery value read" CR));
+      }
     } else {
       THEENGS_LOG_NOTICE(F("Failed getting characteristic" CR));
     }
@@ -512,9 +527,10 @@ void XMWSDJ04MMC_connect::notifyCB(NimBLERemoteCharacteristic* pChar, uint8_t* p
       auto mac_address = m_pClient->getPeerAddress().toString();
       BLEdata["model"] = "XMWSDJ04MMC";
       BLEdata["id"] = mac_address;
-      THEENGS_LOG_TRACE(F("Device identified in CB: %s" CR), mac_address);
-      BLEdata["tempc"] = (float)((pData[0] | (pData[1] << 8)) * 0.1);
-      BLEdata["tempf"] = (float)(convertTemp_CtoF((pData[0] | (pData[1] << 8)) * 0.1));
+      THEENGS_LOG_TRACE(F("Device identified in CB: %s" CR), mac_address.c_str());
+      int16_t rawTemp = (int16_t)(pData[0] | (pData[1] << 8));
+      BLEdata["tempc"] = (float)(rawTemp * 0.1);
+      BLEdata["tempf"] = (float)(convertTemp_CtoF(rawTemp * 0.1));
       BLEdata["hum"] = (float)((pData[2] | (pData[3] << 8)) * 0.1);
       BLEdata["volt"] = (float)((pData[4] | (pData[5] << 8)) / 1000.0);
       BLEdata["batt"] = (float)((((pData[4] | (pData[5] << 8)) / 1000.0) - 2.1) * 100);
@@ -538,16 +554,15 @@ void XMWSDJ04MMC_connect::publishData() {
 
   if (pChar && pChar->canNotify()) {
     THEENGS_LOG_TRACE(F("Registering notification" CR));
+    m_taskHandle = xTaskGetCurrentTaskHandle();
     if (pChar->subscribe(true, std::bind(&XMWSDJ04MMC_connect::notifyCB, this,
                                          std::placeholders::_1, std::placeholders::_2,
                                          std::placeholders::_3, std::placeholders::_4))) {
-      m_taskHandle = xTaskGetCurrentTaskHandle();
-      if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT)) == pdFALSE) {
-        m_taskHandle = nullptr;
-      }
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT));
     } else {
       THEENGS_LOG_NOTICE(F("Failed registering notification" CR));
     }
+    m_taskHandle = nullptr;
   }
 }
 
@@ -583,6 +598,9 @@ bool SBS1_connect::processActions(std::vector<BLEAction>& actions) {
   static byte UP[] = {0x57, 0x01, 0x04};
 
   bool result = false;
+  if (!m_pClient) {
+    return false;
+  }
   if (actions.size() > 0) {
     for (auto& it : actions) {
       if (it.addr == m_pClient->getPeerAddress()) {
@@ -591,6 +609,8 @@ bool SBS1_connect::processActions(std::vector<BLEAction>& actions) {
 
         if (it.write && pChar && pNotifyChar) {
           THEENGS_LOG_TRACE(F("processing Switchbot %s" CR), it.value.c_str());
+          m_notifyVal = 0;
+          m_taskHandle = xTaskGetCurrentTaskHandle();
           if (pNotifyChar->subscribe(true,
                                      std::bind(&SBS1_connect::notifyCB,
                                                this, std::placeholders::_1, std::placeholders::_2,
@@ -609,13 +629,14 @@ bool SBS1_connect::processActions(std::vector<BLEAction>& actions) {
             }
 
             if (result) {
-              m_taskHandle = xTaskGetCurrentTaskHandle();
               if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT)) == pdFALSE) {
-                m_taskHandle = nullptr;
+                result = false;
+              } else {
+                result = m_notifyVal == 0x01;
               }
-              result = m_notifyVal == 0x01;
             }
           }
+          m_taskHandle = nullptr;
         }
 
         it.complete = result;
@@ -666,17 +687,26 @@ bool SBBT_connect::processActions(std::vector<BLEAction>& actions) {
   static byte STOP[] = {0x57, 0x0f, 0x45, 0x01, 0x00, 0x01};
 
   bool result = false;
+  if (!m_pClient) {
+    return false;
+  }
   if (actions.size() > 0) {
     for (auto& it : actions) {
       if (NimBLEAddress(it.addr) == m_pClient->getPeerAddress()) {
         NimBLERemoteCharacteristic* pChar = getCharacteristic(serviceUUID, charUUID);
         NimBLERemoteCharacteristic* pNotifyChar = getCharacteristic(serviceUUID, notifyCharUUID);
         int value = -99;
-        if (it.value_type == BLE_VAL_INT) {
-          value = std::stoi(it.value);
+        if (it.value_type == BLE_VAL_INT && it.value.size() > 0) {
+          char* endptr = nullptr;
+          long parsed = strtol(it.value.c_str(), &endptr, 10);
+          if (endptr != it.value.c_str() && *endptr == '\0') {
+            value = (int)parsed;
+          }
         }
         if (it.write && pChar && pNotifyChar) {
           THEENGS_LOG_TRACE(F("processing Switchbot %s" CR), it.value.c_str());
+          m_notifyVal = 0;
+          m_taskHandle = xTaskGetCurrentTaskHandle();
           if (pNotifyChar->subscribe(true,
                                      std::bind(&SBBT_connect::notifyCB,
                                                this, std::placeholders::_1, std::placeholders::_2,
@@ -698,19 +728,20 @@ bool SBBT_connect::processActions(std::vector<BLEAction>& actions) {
                 byte posByte = (byte)value;
                 MOVE[6] = posByte;
                 result = pChar->writeValue(MOVE, 7, false);
+              } else if (value == -1) {
+                result = pChar->writeValue(STOP, 6, false);
               }
-            } else if (value == -1 && it.value_type == BLE_VAL_INT) {
-              result = pChar->writeValue(STOP, 6, false);
             }
 
             if (result) {
-              m_taskHandle = xTaskGetCurrentTaskHandle();
               if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT)) == pdFALSE) {
-                m_taskHandle = nullptr;
+                result = false;
+              } else {
+                result = m_notifyVal == 0x01;
               }
-              result = m_notifyVal == 0x01;
             }
           }
+          m_taskHandle = nullptr;
         }
 
         it.complete = result;
@@ -718,7 +749,7 @@ bool SBBT_connect::processActions(std::vector<BLEAction>& actions) {
           StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
           JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
           BLEdata["id"] = it.addr.toString();
-          if (value != -99 || value != -1)
+          if (value != -99 && value != -1)
             BLEdata["tilt"] = value;
           if (value == 50) {
             BLEdata["open"] = 100;
@@ -771,17 +802,26 @@ bool SBCU_connect::processActions(std::vector<BLEAction>& actions) {
   static byte STOP[] = {0x57, 0x0f, 0x45, 0x01, 0x00, 0x01};
 
   bool result = false;
+  if (!m_pClient) {
+    return false;
+  }
   if (actions.size() > 0) {
     for (auto& it : actions) {
       if (NimBLEAddress(it.addr) == m_pClient->getPeerAddress()) {
         NimBLERemoteCharacteristic* pChar = getCharacteristic(serviceUUID, charUUID);
         NimBLERemoteCharacteristic* pNotifyChar = getCharacteristic(serviceUUID, notifyCharUUID);
         int value = -99;
-        if (it.value_type == BLE_VAL_INT) {
-          value = std::stoi(it.value);
+        if (it.value_type == BLE_VAL_INT && it.value.size() > 0) {
+          char* endptr = nullptr;
+          long parsed = strtol(it.value.c_str(), &endptr, 10);
+          if (endptr != it.value.c_str() && *endptr == '\0') {
+            value = (int)parsed;
+          }
         }
         if (it.write && pChar && pNotifyChar) {
           THEENGS_LOG_TRACE(F("processing Switchbot %s" CR), it.value.c_str());
+          m_notifyVal = 0;
+          m_taskHandle = xTaskGetCurrentTaskHandle();
           if (pNotifyChar->subscribe(true,
                                      std::bind(&SBCU_connect::notifyCB,
                                                this, std::placeholders::_1, std::placeholders::_2,
@@ -800,19 +840,20 @@ bool SBCU_connect::processActions(std::vector<BLEAction>& actions) {
                 byte posByte = (byte)value;
                 MOVE[6] = posByte;
                 result = pChar->writeValue(MOVE, 7, false);
+              } else if (value == -1) {
+                result = pChar->writeValue(STOP, 6, false);
               }
-            } else if (value == -1 && it.value_type == BLE_VAL_INT) {
-              result = pChar->writeValue(STOP, 6, false);
             }
 
             if (result) {
-              m_taskHandle = xTaskGetCurrentTaskHandle();
               if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(BLE_CNCT_TIMEOUT)) == pdFALSE) {
-                m_taskHandle = nullptr;
+                result = false;
+              } else {
+                result = m_notifyVal == 0x01;
               }
-              result = m_notifyVal == 0x01;
             }
           }
+          m_taskHandle = nullptr;
         }
 
         it.complete = result;
@@ -820,7 +861,7 @@ bool SBCU_connect::processActions(std::vector<BLEAction>& actions) {
           StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
           JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
           BLEdata["id"] = it.addr.toString();
-          if (value != -99 || value != -1)
+          if (value != -99 && value != -1)
             BLEdata["position"] = value;
           buildTopicFromId(BLEdata, subjectBTtoMQTT);
           enqueueJsonObject(BLEdata, QueueSemaphoreTimeOutTask);
