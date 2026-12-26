@@ -65,15 +65,20 @@ void XtoSomfy(const char* topicOri, JsonObject& jsonData) {
     THEENGS_LOG_NOTICE(F("Transmit frequency: %F" CR), txFrequency);
 #    endif
 
-    const int remoteIndex = jsonData["remote"];
-    if (remoteIndex >= SOMFY_REMOTE_NUM) {
+    const int remoteIndex = jsonData["remote"] | -1;
+    if (remoteIndex < 0 || remoteIndex >= SOMFY_REMOTE_NUM) {
       THEENGS_LOG_WARNING(F("actuatorSomfy remote does not exist" CR));
       return;
     }
     const String commandData = jsonData["command"];
     const Command command = getSomfyCommand(commandData);
 
-    const int repeat = jsonData["repeat"] | 4;
+    int repeat = jsonData["repeat"] | 4;
+    if (repeat < 1) {
+      repeat = 1;
+    } else if (repeat > 20) {
+      repeat = 20;
+    }
 
     EEPROMRollingCodeStorage rollingCodeStorage(EEPROM_ADDRESS_START + remoteIndex * 2);
     SomfyRemote somfyRemote(RF_EMITTER_GPIO, somfyRemotes[remoteIndex], &rollingCodeStorage);

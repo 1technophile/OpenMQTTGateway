@@ -71,8 +71,8 @@
 #  include "TheengsCommon.h"
 #  include "config_PWM.h"
 
-static long previousUpdateTime = 0; // milliseconds
-static long currentUpdateTime = 0; // milliseconds
+static unsigned long previousUpdateTime = 0; // milliseconds
+static unsigned long currentUpdateTime = 0; // milliseconds
 
 static const char* channelJsonKeys[] = PWM_CHANNEL_NAMES;
 static const int channelPins[] = PWM_CHANNEL_PINS;
@@ -83,8 +83,8 @@ static float currentValues[kNumChannels] = {};
 static float fadeStartValues[kNumChannels] = {};
 static float targetValues[kNumChannels] = {};
 
-static long fadeStartUpdateTime[kNumChannels] = {}; // milliseconds
-static long fadeEndUpdateTime[kNumChannels] = {}; // milliseconds
+static unsigned long fadeStartUpdateTime[kNumChannels] = {}; // milliseconds
+static unsigned long fadeEndUpdateTime[kNumChannels] = {}; // milliseconds
 static bool fadeIsComplete = false;
 
 // Calibration data (initialised during setupPWM)
@@ -156,14 +156,12 @@ void PWMLoop() {
   fadeIsComplete = true; //< If any channel isn't finished, we'll set this to false
   for (int i = 0; i < kNumChannels; ++i) {
     // Calculate our lerp value through the current fade
-    long totalFadeDuration = fadeEndUpdateTime[i] - fadeStartUpdateTime[i];
-    float fadeLerpValue = 1.f;
-    if (totalFadeDuration > 0) {
-      fadeLerpValue = (float)(currentUpdateTime - fadeStartUpdateTime[i]) / (float)totalFadeDuration;
-    }
-    if (fadeLerpValue >= 1.f) {
+    unsigned long totalFadeDuration = fadeEndUpdateTime[i] - fadeStartUpdateTime[i];
+    unsigned long elapsed = currentUpdateTime - fadeStartUpdateTime[i];
+    if (totalFadeDuration == 0 || elapsed >= totalFadeDuration) {
       currentValues[i] = targetValues[i];
     } else {
+      float fadeLerpValue = (float)elapsed / (float)totalFadeDuration;
       currentValues[i] = ((targetValues[i] - fadeStartValues[i]) * fadeLerpValue) + fadeStartValues[i];
       fadeIsComplete = false;
     }
@@ -182,7 +180,7 @@ void PWMLoop() {
 
     long dutyCycle = (long)(linear * kUNormToDutyCycle);
 #  if defined(ESP32)
-    ledcWrite(i, dutyCycle);
+    ledcWrite(channelPins[i], dutyCycle);
 #  else
     analogWrite(channelPins[i], dutyCycle);
 #  endif
@@ -205,26 +203,32 @@ void XtoPWM(const char* topicOri, JsonObject& jsonData) {
       JsonVariant value = jsonData[channelJsonKeys[i]];
       if (!value.isNull()) {
         float targetValue = value.as<float>();
-        targetValue = std::min(targetValue, 1.f);
-        targetValue = std::max(targetValue, 0.f);
-        targetValues[i] = targetValue;
+        if (!isnan(targetValue)) {
+          targetValue = std::min(targetValue, 1.f);
+          targetValue = std::max(targetValue, 0.f);
+          targetValues[i] = targetValue;
 
-        // Initially configure as an instantaneous change....
-        fadeStartUpdateTime[i] = currentUpdateTime;
-        fadeEndUpdateTime[i] = currentUpdateTime;
+          // Initially configure as an instantaneous change....
+          fadeStartUpdateTime[i] = currentUpdateTime;
+          fadeEndUpdateTime[i] = currentUpdateTime;
 
-        modifiedChannelBits |= (1 << i);
+          modifiedChannelBits |= (1 << i);
+        }
       }
     }
     // ...unless there is a "fade" value in the JSON
     JsonVariant fade = jsonData["fade"];
     if (!fade.isNull()) {
       // "fade" json value is in seconds. Convert to milliseconds
-      long endUpdateTime = currentUpdateTime + (long)(fade.as<float>() * (1000.f));
-      // Set the fadeEndUpdateTime for the channels that were modified in the JSON
-      for (int i = 0; i < kNumChannels; ++i) {
-        if (modifiedChannelBits & (1 << i)) {
-          fadeEndUpdateTime[i] = endUpdateTime;
+      float fadeSeconds = fade.as<float>();
+      if (!isnan(fadeSeconds) && fadeSeconds > 0.f) {
+        fadeSeconds = std::min(fadeSeconds, 86400.f);
+        unsigned long fadeDurationMs = (unsigned long)(fadeSeconds * 1000.f);
+        // Set the fadeEndUpdateTime for the channels that were modified in the JSON
+        for (int i = 0; i < kNumChannels; ++i) {
+          if (modifiedChannelBits & (1 << i)) {
+            fadeEndUpdateTime[i] = fadeStartUpdateTime[i] + fadeDurationMs;
+          }
         }
       }
     }
@@ -237,20 +241,32 @@ void XtoPWM(const char* topicOri, JsonObject& jsonData) {
       JsonVariant value = jsonData[key];
       if (!value.isNull()) {
         float gamma = value.as<float>();
-        // Sanity check
-        gamma = std::min(gamma, 4.f);
-        gamma = std::max(gamma, 0.5f);
-        calibrationGamma[i] = gamma;
+        if (!isnan(gamma)) {
+          // Sanity check
+          gamma = std::min(gamma, 4.f);
+          gamma = std::max(gamma, 0.5f);
+          calibrationGamma[i] = gamma;
+        }
       }
       snprintf(key, sizeof(key), "min-%s", channelJsonKeys[i]);
       value = jsonData[key];
       if (!value.isNull()) {
-        calibrationMinLinear[i] = perceptualToLinear(value.as<float>(), i);
+        float minVal = value.as<float>();
+        if (!isnan(minVal)) {
+          minVal = std::min(minVal, 1.f);
+          minVal = std::max(minVal, 0.f);
+          calibrationMinLinear[i] = perceptualToLinear(minVal, i);
+        }
       }
       snprintf(key, sizeof(key), "max-%s", channelJsonKeys[i]);
       value = jsonData[key];
       if (!value.isNull()) {
-        calibrationMaxLinear[i] = perceptualToLinear(value.as<float>(), i);
+        float maxVal = value.as<float>();
+        if (!isnan(maxVal)) {
+          maxVal = std::min(maxVal, 1.f);
+          maxVal = std::max(maxVal, 0.f);
+          calibrationMaxLinear[i] = perceptualToLinear(maxVal, i);
+        }
       }
     }
   }
