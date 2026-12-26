@@ -41,7 +41,7 @@
 #    include "config_SSD1306.h"
 #  endif
 
-extern String stateRFMeasures();
+extern String stateRFMeasures(bool returnOutput = false);
 
 uint32_t requestToken = 0;
 
@@ -1606,7 +1606,7 @@ void handleIN() {
 #  endif
 #  if defined(ZgatewayRF)
     informationDisplay += "1<BR>RF}2}1";
-    informationDisplay += stateRFMeasures();
+    informationDisplay += stateRFMeasures(true);
 #  endif
     informationDisplay += "1<BR>WebUI}2}1";
     informationDisplay += stateWebUIStatus();

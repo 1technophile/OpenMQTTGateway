@@ -241,7 +241,27 @@ void enableActiveReceiver() {
   }
 }
 
-String stateRFMeasures() {
+void beginRFTx(float txFrequency, bool reinit, bool setTxPower, int txPower) {
+  disableCurrentReceiver();
+#  ifdef ZradioCC1101
+  if (reinit) {
+    initCC1101();
+  }
+  if (setTxPower) {
+    ELECHOUSE_cc1101.setPA(txPower);
+    THEENGS_LOG_NOTICE(F("[RF] CC1101 TX Power: %d" CR), txPower);
+  }
+  ELECHOUSE_cc1101.SetTx(txFrequency);
+  THEENGS_LOG_NOTICE(F("[RF] Transmit frequency: %F" CR), txFrequency);
+#  else
+  (void)txFrequency;
+  (void)reinit;
+  (void)setTxPower;
+  (void)txPower;
+#  endif
+}
+
+String stateRFMeasures(bool returnOutput = false) {
   //Publish RTL_433 state
   StaticJsonDocument<JSON_MSG_BUFFER> jsonBuffer;
   JsonObject RFdata = jsonBuffer.to<JsonObject>();
@@ -270,7 +290,9 @@ String stateRFMeasures() {
   enqueueJsonObject(RFdata);
 
   String output;
-  serializeJson(RFdata, output);
+  if (returnOutput) {
+    serializeJson(RFdata, output);
+  }
   return output;
 }
 

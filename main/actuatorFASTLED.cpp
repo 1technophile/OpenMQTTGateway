@@ -42,6 +42,7 @@ bool blinkLED[FASTLED_NUM_LEDS];
 const long blinkInterval = 300;
 const long fireUpdate = 10;
 CRGBPalette16 gPal;
+bool fastledNeedsShow = false;
 
 void Fire2012WithPalette();
 
@@ -69,15 +70,15 @@ int animation_step_count(int duration, int steps) {
 }
 
 void FASTLEDLoop() {
+  static LEDState prevLEDState = OFF;
   lastUpdate = currentUpdate;
   currentUpdate = millis();
 
   if (currentLEDState == GENERAL) {
-    for (int i = 0; i < FASTLED_NUM_LEDS; i++) {
-      int count = animation_step_count(blinkInterval, 2);
+    int count = animation_step_count(blinkInterval, 2);
+    if (count > 0) {
       int step = animation_step(blinkInterval, 2);
-
-      if (count > 0) {
+      for (int i = 0; i < FASTLED_NUM_LEDS; i++) {
         if (blinkLED[i]) {
           if (step == 0) {
             leds[i] = ledColorBlink[i];
@@ -85,6 +86,7 @@ void FASTLEDLoop() {
             ledColorBlink[i] = leds[i];
             leds[i] = CRGB::Black;
           }
+          fastledNeedsShow = true;
         }
       }
     }
@@ -93,9 +95,17 @@ void FASTLEDLoop() {
     if (count > 0) {
       //random16_add_entropy( random(0)); //random() don't exists in ESP framework - workaround?
       Fire2012WithPalette();
+      fastledNeedsShow = true;
     }
   }
-  FastLED.show();
+  if (currentLEDState != prevLEDState) {
+    prevLEDState = currentLEDState;
+    fastledNeedsShow = true;
+  }
+  if (fastledNeedsShow) {
+    FastLED.show();
+    fastledNeedsShow = false;
+  }
 }
 
 boolean FASTLEDtoX() {
@@ -104,6 +114,7 @@ boolean FASTLEDtoX() {
 #  if jsonReceiving
 void XtoFASTLED(const char* topicOri, JsonObject& jsonData) {
   currentLEDState = GENERAL;
+  fastledNeedsShow = true;
   //trc(topicOri);
   //number = (long)strtol(&datacallback[1], NULL, 16);
 

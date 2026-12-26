@@ -48,8 +48,8 @@ extern void initCC1101();
 #  include <NewRemoteReceiver.h>
 #  include <NewRemoteTransmitter.h>
 
-void disableCurrentReceiver();
 void enableActiveReceiver();
+void beginRFTx(float txFrequency, bool reinit, bool setTxPower, int txPower);
 
 struct RF2rxd {
   unsigned int period;
@@ -143,16 +143,11 @@ void rf2Callback(unsigned int period, unsigned long address, unsigned long group
 
 #  if simpleReceiving
 void XtoRF2(const char* topicOri, const char* datacallback) {
-  disableCurrentReceiver();
   pinMode(RF_EMITTER_GPIO, OUTPUT);
 #    ifdef ZradioCC1101
-  initCC1101();
-  int txPower = RF_CC1101_TXPOWER;
-  ELECHOUSE_cc1101.setPA((int)txPower);
-  THEENGS_LOG_NOTICE(F("[RF] CC1101 TX Power: %d" CR), txPower);
-  float txFrequency = iRFConfig.getFrequency();
-  ELECHOUSE_cc1101.SetTx(txFrequency);
-  THEENGS_LOG_NOTICE(F("[RF] Transmit frequency: %F" CR), txFrequency);
+  beginRFTx(iRFConfig.getFrequency(), true, true, RF_CC1101_TXPOWER);
+#    else
+  beginRFTx(0.0f, false, false, 0);
 #    endif
 
   // RF DATA ANALYSIS
@@ -228,28 +223,21 @@ void XtoRF2(const char* topicOri, const char* datacallback) {
     NewRemoteReceiver::enable();
 
     // Publish state change back to MQTT
-    String MQTTAddress;
-    String MQTTperiod;
-    String MQTTunit;
-    String MQTTgroupBit;
-    String MQTTswitchType;
-    String MQTTdimLevel;
-
-    MQTTAddress = String(valueCODE);
-    MQTTperiod = String(valuePERIOD);
-    MQTTunit = String(valueUNIT);
-    MQTTgroupBit = String(rf2rd.groupBit);
-    MQTTswitchType = String(boolSWITCHTYPE);
-    MQTTdimLevel = String(valueDIM);
-    String MQTTRF2string;
+    char topicBuf[128];
+    char payloadBuf[16];
     THEENGS_LOG_TRACE(F("Adv data XtoRF2 push state via RF2toMQTT" CR));
     if (isDimCommand) {
-      MQTTRF2string = subjectRF2toMQTT + String("/") + RF2codeKey + MQTTAddress + String("/") + RF2unitKey + MQTTunit + String("/") + RF2groupKey + MQTTgroupBit + String("/") + RF2dimKey + String("/") + RF2periodKey + MQTTperiod;
-      pub((char*)MQTTRF2string.c_str(), (char*)MQTTdimLevel.c_str());
+      snprintf(topicBuf, sizeof(topicBuf), "%s/%s%ld/%s%d/%s%lu/%s/%s%d",
+               subjectRF2toMQTT, RF2codeKey, valueCODE, RF2unitKey, valueUNIT,
+               RF2groupKey, rf2rd.groupBit, RF2dimKey, RF2periodKey, valuePERIOD);
+      snprintf(payloadBuf, sizeof(payloadBuf), "%d", valueDIM);
     } else {
-      MQTTRF2string = subjectRF2toMQTT + String("/") + RF2codeKey + MQTTAddress + String("/") + RF2unitKey + MQTTunit + String("/") + RF2groupKey + MQTTgroupBit + String("/") + RF2periodKey + MQTTperiod;
-      pub((char*)MQTTRF2string.c_str(), (char*)MQTTswitchType.c_str());
+      snprintf(topicBuf, sizeof(topicBuf), "%s/%s%ld/%s%d/%s%lu/%s%d",
+               subjectRF2toMQTT, RF2codeKey, valueCODE, RF2unitKey, valueUNIT,
+               RF2groupKey, rf2rd.groupBit, RF2periodKey, valuePERIOD);
+      snprintf(payloadBuf, sizeof(payloadBuf), "%d", boolSWITCHTYPE);
     }
+    pub(topicBuf, payloadBuf);
   }
 #    ifdef ZradioCC1101
   ELECHOUSE_cc1101.SetRx(iRFConfig.getFrequency()); // set Receive on
@@ -266,16 +254,13 @@ void XtoRF2(const char* topicOri, JsonObject& RF2data) { // json object decoding
     int boolSWITCHTYPE = RF2data["switchType"] | 99;
     bool success = false;
     if (boolSWITCHTYPE != 99) {
-      disableCurrentReceiver();
       pinMode(RF_EMITTER_GPIO, OUTPUT);
 #    ifdef ZradioCC1101
-      initCC1101();
       int txPower = RF2data["txpower"] | RF_CC1101_TXPOWER;
-      ELECHOUSE_cc1101.setPA((int)txPower);
-      THEENGS_LOG_NOTICE(F("[RF] CC1101 TX Power: %d" CR), txPower);
       float txFrequency = RF2data["frequency"] | iRFConfig.getFrequency();
-      ELECHOUSE_cc1101.SetTx(txFrequency);
-      THEENGS_LOG_NOTICE(F("[RF] Transmit frequency: %F" CR), txFrequency);
+      beginRFTx(txFrequency, true, true, txPower);
+#    else
+      beginRFTx(0.0f, false, false, 0);
 #    endif
       THEENGS_LOG_TRACE(F("MQTTtoRF2 switch type ok" CR));
       bool isDimCommand = boolSWITCHTYPE == 2;
