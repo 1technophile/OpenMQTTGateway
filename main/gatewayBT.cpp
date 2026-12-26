@@ -790,6 +790,12 @@ void BLEscan() {
   THEENGS_LOG_TRACE(F("Process BLE stack free: %u" CR), uxTaskGetStackHighWaterMark(xProcBLETaskHandle));
 }
 
+struct BLEConnectTarget {
+  char macAdr[18];
+  int macType;
+  int sensorModel_id;
+};
+
 /**
  * Connect to BLE devices and initiate the callbacks with a service/characteristic request
  */
@@ -837,12 +843,6 @@ void failPendingBLEActions() {
   }
   BLEactions.clear();
 }
-
-struct BLEConnectTarget {
-  char macAdr[18];
-  int macType;
-  int sensorModel_id;
-};
 
 static bool BLEconnectTarget(const BLEConnectTarget& target) {
   THEENGS_LOG_TRACE(F("Model to connect found: %s" CR), target.macAdr);
@@ -973,6 +973,7 @@ void BLEconnect() {
 }
 #  else
 void BLEconnect() {}
+static bool BLEconnectTarget(const BLEConnectTarget&) { return false; }
 #  endif
 
 void stopProcessing(bool deinit) {
