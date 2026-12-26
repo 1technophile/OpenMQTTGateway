@@ -28,6 +28,8 @@
 #include "User_config.h"
 
 #ifdef ZgatewayRF
+#  include <inttypes.h>
+
 #  include "TheengsCommon.h"
 #  include "config_RF.h"
 
@@ -98,22 +100,14 @@ static const char* bin2tristate(const char* bin) {
  */
 static char* dec2binWzerofill(unsigned long Dec, unsigned int bitLength) {
   static char bin[64];
-  unsigned int i = 0;
-
-  while (Dec > 0) {
-    bin[32 + i++] = ((Dec & 1) > 0) ? '1' : '0';
-    Dec = Dec >> 1;
-  }
-
-  for (unsigned int j = 0; j < bitLength; j++) {
-    if (j >= bitLength - i) {
-      bin[j] = bin[31 + i - (j - (bitLength - i))];
-    } else {
-      bin[j] = '0';
-    }
+  if (bitLength >= sizeof(bin)) {
+    bitLength = sizeof(bin) - 1;
   }
   bin[bitLength] = '\0';
-
+  for (unsigned int j = bitLength; j > 0; j--) {
+    bin[j - 1] = (Dec & 1) ? '1' : '0';
+    Dec >>= 1;
+  }
   return bin;
 }
 
@@ -129,8 +123,8 @@ static char* dec2binWzerofill(unsigned long Dec, unsigned int bitLength) {
  * @param MQTTvalue The RF signal value to be published to MQTT.
  */
 void announceGatewayTriggerTypeToHASS(uint64_t MQTTvalue) {
-  char val[11];
-  sprintf(val, "%lu", MQTTvalue);
+  char val[21];
+  snprintf(val, sizeof(val), "%" PRIu64, MQTTvalue);
   String iSignal = String(val);
 #    if valueAsATopic
   String discovery_topic = String(subjectRFtoMQTT) + "/" + iSignal;

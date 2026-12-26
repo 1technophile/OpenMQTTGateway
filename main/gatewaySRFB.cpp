@@ -249,7 +249,10 @@ void XtoSRFB(const char* topicOri, const char* datacallback) {
       valueRPT = 1;
 
     byte message_b[RF_MESSAGE_SIZE];
-    TheengsUtils::_hexToRaw(datacallback, message_b, RF_MESSAGE_SIZE);
+    if (!datacallback || !TheengsUtils::_hexToRaw(datacallback, message_b, RF_MESSAGE_SIZE)) {
+      THEENGS_LOG_ERROR(F("MQTTtoSRFB raw invalid length" CR));
+      return;
+    }
     _rfbSend(message_b, valueRPT);
     // Acknowledgement to the GTWRF topic
     pub(subjectGTWSRFBtoMQTT, datacallback); // we acknowledge the sending by publishing the value to an acknowledgement topic, for the moment even if it is a signal repetition we acknowledge also
@@ -266,7 +269,10 @@ void XtoSRFB(const char* topicOri, JsonObject& SRFBdata) {
     if (raw) { // send raw in priority when defined in the json
       THEENGS_LOG_TRACE(F("MQTTtoSRFB raw ok" CR));
       byte message_b[RF_MESSAGE_SIZE];
-      TheengsUtils::_hexToRaw(raw, message_b, RF_MESSAGE_SIZE);
+      if (!TheengsUtils::_hexToRaw(raw, message_b, RF_MESSAGE_SIZE)) {
+        THEENGS_LOG_ERROR(F("MQTTtoSRFB raw invalid length" CR));
+        return;
+      }
       _rfbSend(message_b, valueRPT);
     } else {
       unsigned long data = SRFBdata["value"];

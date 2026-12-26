@@ -135,6 +135,7 @@ void savePilightConfig() {
   File configFile = SPIFFS.open("/pilight.json", "w");
   if (!configFile) {
     THEENGS_LOG_ERROR(F("failed to open config file for writing" CR));
+    return;
   }
 
   serializeJsonPretty(json, Serial);
@@ -214,9 +215,9 @@ void XtoPilight(const char* topicOri, JsonObject& Pilightdata) {
     }
   } else if (cmpToMainTopic(topicOri, subjectMQTTtoPilight)) {
     const char* message = Pilightdata["message"];
-    THEENGS_LOG_NOTICE(F("MQTTtoPilight message: %s" CR), message);
+    THEENGS_LOG_NOTICE(F("MQTTtoPilight message: %s" CR), message ? message : "");
     const char* protocol = Pilightdata["protocol"];
-    THEENGS_LOG_NOTICE(F("MQTTtoPilight protocol: %s" CR), protocol);
+    THEENGS_LOG_NOTICE(F("MQTTtoPilight protocol: %s" CR), protocol ? protocol : "");
     const char* raw = Pilightdata["raw"];
     float txFrequency = Pilightdata["frequency"] | iRFConfig.getFrequency();
     bool success = false;

@@ -151,6 +151,9 @@ bool RFM69toX(void) {
     uint16_t RSSI = radio.RSSI;
 
     //save packet because it may be overwritten
+    if (DATALEN > RF69_MAX_DATA_LEN) {
+      DATALEN = RF69_MAX_DATA_LEN;
+    }
     memcpy(data, (void*)radio.DATA, DATALEN);
     data[DATALEN] = '\0'; // Terminate the string
 
@@ -181,8 +184,11 @@ bool RFM69toX(void) {
 void XtoRFM69(const char* topicOri, const char* datacallback) {
   if (cmpToMainTopic(topicOri, subjectMQTTtoRFM69)) {
     THEENGS_LOG_TRACE(F("MQTTtoRFM69 data analysis" CR));
+    if (!datacallback) {
+      return;
+    }
     char data[RF69_MAX_DATA_LEN + 1];
-    memcpy(data, (void*)datacallback, RF69_MAX_DATA_LEN);
+    strncpy(data, datacallback, RF69_MAX_DATA_LEN);
     data[RF69_MAX_DATA_LEN] = '\0';
 
     //We look into the subject to see if a special RF protocol is defined
