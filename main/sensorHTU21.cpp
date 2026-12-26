@@ -64,7 +64,7 @@ void setupZsensorHTU21() {
 }
 
 void MeasureTempHum() {
-  if (millis() > (timehtu21 + TimeBetweenReadinghtu21)) {
+  if ((unsigned long)(millis() - timehtu21) >= TimeBetweenReadinghtu21) {
     THEENGS_LOG_TRACE(F("Read HTU21 Sensor" CR));
 
     timehtu21 = millis();
@@ -101,11 +101,13 @@ void MeasureTempHum() {
       } else {
         THEENGS_LOG_NOTICE(F("Same Humidity. Don't send it" CR));
       }
-      HTU21data["origin"] = HTUTOPIC;
-      enqueueJsonObject(HTU21data);
+      if (HTU21data.size() > 0) {
+        HTU21data["origin"] = HTUTOPIC;
+        enqueueJsonObject(HTU21data);
+      }
+      persisted_htu_tempc = HtuTempC;
+      persisted_htu_hum = HtuHum;
     }
-    persisted_htu_tempc = HtuTempC;
-    persisted_htu_hum = HtuHum;
   }
 }
 

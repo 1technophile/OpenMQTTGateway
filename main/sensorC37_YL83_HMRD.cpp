@@ -29,8 +29,6 @@
 
 //Time used to wait for an interval before resending temp and hum
 unsigned long timeC37YL83HMRD = 0;
-unsigned int persistedanalog = 0;
-unsigned int persisteddigital = 0;
 
 void setupZsensorC37_YL83_HMRD() {
   pinMode(C37_YL83_HMRD_Digital_GPIO, INPUT);
@@ -46,10 +44,10 @@ void setupZsensorC37_YL83_HMRD() {
 }
 
 void MeasureC37_YL83_HMRDWater() {
-  if (millis() > (timeC37YL83HMRD + C37_YL83_HMRD_INTERVAL_SEC)) { //retrieving value of water sensor every xUL
+  if ((unsigned long)(millis() - timeC37YL83HMRD) >= C37_YL83_HMRD_INTERVAL_SEC) { //retrieving value of water sensor every xUL
     timeC37YL83HMRD = millis();
-    static int persistedanalog;
-    static int persisteddigital;
+    static int persistedanalog = -1;
+    static int persisteddigital = -1;
 
     int sensorDigitalValue = digitalRead(C37_YL83_HMRD_Digital_GPIO); // Read the analog value from sensor
     int sensorAnalogValue = analogRead(C37_YL83_HMRD_Analog_GPIO);

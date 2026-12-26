@@ -155,30 +155,33 @@ void MeasureDS1820Temp() {
     } else {
       THEENGS_LOG_TRACE(F("DS1820: Reading temperature(s) from %d sensor(s)..." CR), ds1820_count);
       StaticJsonDocument<JSON_MSG_BUFFER> DS1820dataBuffer;
-      JsonObject DS1820data = DS1820dataBuffer.to<JsonObject>();
 
       for (uint8_t i = 0; i < ds1820_count; i++) {
+        DS1820dataBuffer.clear();
+        JsonObject DS1820data = DS1820dataBuffer.to<JsonObject>();
         current_temp[i] = round(ds1820.getTempC(ds1820_devices[i]) * 10) / 10.0;
-        if (current_temp[i] == -127) {
+        if (current_temp[i] == -127 || isnan(current_temp[i])) {
           THEENGS_LOG_ERROR(F("DS1820: Device %s currently disconnected!" CR), (char*)ds1820_addr[i].c_str());
-        } else if (DS1820_ALWAYS || current_temp[i] != persisted_temp[i]) {
-          DS1820data["tempf"] = (float)DallasTemperature::toFahrenheit(current_temp[i]);
-          DS1820data["tempc"] = (float)current_temp[i];
-
-          if (DS1820_DETAILS) {
-            DS1820data["type"] = ds1820_type[i];
-            DS1820data["res"] = String(ds1820_resolution[i]) + String("bit");
-            DS1820data["addr"] = ds1820_addr[i];
-          }
-          String origin = String(OW_TOPIC) + "/" + ds1820_addr[i];
-          DS1820data["origin"] = origin;
-          enqueueJsonObject(DS1820data);
-          if (SYSConfig.powerMode > 0)
-            ready_to_sleep = true;
         } else {
-          THEENGS_LOG_TRACE(F("DS1820: Temperature for device %s didn't change, don't publish it." CR), (char*)ds1820_addr[i].c_str());
+          if (DS1820_ALWAYS || current_temp[i] != persisted_temp[i]) {
+            DS1820data["tempf"] = (float)DallasTemperature::toFahrenheit(current_temp[i]);
+            DS1820data["tempc"] = (float)current_temp[i];
+
+            if (DS1820_DETAILS) {
+              DS1820data["type"] = ds1820_type[i];
+              DS1820data["res"] = String(ds1820_resolution[i]) + String("bit");
+              DS1820data["addr"] = ds1820_addr[i];
+            }
+            String origin = String(OW_TOPIC) + "/" + ds1820_addr[i];
+            DS1820data["origin"] = origin;
+            enqueueJsonObject(DS1820data);
+            if (SYSConfig.powerMode > 0)
+              ready_to_sleep = true;
+          } else {
+            THEENGS_LOG_TRACE(F("DS1820: Temperature for device %s didn't change, don't publish it." CR), (char*)ds1820_addr[i].c_str());
+          }
+          persisted_temp[i] = current_temp[i];
         }
-        persisted_temp[i] = current_temp[i];
       }
     }
   }

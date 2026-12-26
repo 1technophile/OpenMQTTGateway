@@ -90,10 +90,10 @@ void MeasureGPIOInput() {
       THEENGS_LOG_TRACE(F("Creating GPIOInput buffer" CR));
       StaticJsonDocument<JSON_MSG_BUFFER> GPIOdataBuffer;
       JsonObject GPIOdata = GPIOdataBuffer.to<JsonObject>();
-      if (InputState == HIGH) {
+      if (reading == HIGH) {
         GPIOdata["gpio"] = "HIGH";
       }
-      if (InputState == LOW) {
+      if (reading == LOW) {
         GPIOdata["gpio"] = "LOW";
       }
       GPIOdata["origin"] = subjectGPIOInputtoMQTT;

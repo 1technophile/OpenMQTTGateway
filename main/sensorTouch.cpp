@@ -39,9 +39,9 @@ static unsigned long touchTimeRead = 0;
 // for each touch button
 struct TouchStatus {
   uint8_t pin;
-  uint16_t timePublished = 0;
-  uint16_t timeStatusChanged = 0;
-  uint16_t avg = 10 * 256; // starting value; multiplied by 256
+  unsigned long timePublished = 0;
+  unsigned long timeStatusChanged = 0;
+  uint32_t avg = 10 * 256; // starting value; multiplied by 256
   bool isOn = false;
   bool wasOn = false;
   int onCount = 0; // number of consecutive readings that were considered "ON"
@@ -105,10 +105,10 @@ void MeasureTouch() {
     // we'll work in 1/265th of a unit value returned by touchRead(), in order
     // to have a better precision when performing averages and divisions, while
     // not using floating point calculations.
-    uint16_t curValue = val * 256;
+    uint32_t curValue = (uint32_t)val * 256;
     bool isOn = (curValue < button->avg * (TOUCH_THRESHOLD * 256 / 100) / 256); // just so that we divide by 256 and not by 100
     if (!isOn) {
-      button->avg = (button->avg * 127 + val * 256 * 1) / 128; // exponential averaging, factor = 1/128
+      button->avg = (button->avg * 127 + curValue) / 128; // exponential averaging, factor = 1/128
     }
     int lastOnCount = button->onCount;
     if (isOn) {

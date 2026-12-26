@@ -35,7 +35,7 @@ void setupSHTC3() {
 }
 
 void MeasureTempAndHum() {
-  if (millis() > (timedht + TimeBetweenReadingSHTC3)) { //retrieving value of temperature and humidity of the box from SHTC3 every xUL
+  if ((unsigned long)(millis() - timedht) >= TimeBetweenReadingSHTC3) { //retrieving value of temperature and humidity of the box from SHTC3 every xUL
     timedht = millis();
     static float persistedh;
     static float persistedt;
@@ -62,11 +62,13 @@ void MeasureTempAndHum() {
         } else {
           THEENGS_LOG_TRACE(F("Same temp don't send it" CR));
         }
-        SHTC3data["origin"] = SHTC3TOPIC;
-        enqueueJsonObject(SHTC3data);
+        if (SHTC3data.size() > 0) {
+          SHTC3data["origin"] = SHTC3TOPIC;
+          enqueueJsonObject(SHTC3data);
+        }
+        persistedh = h;
+        persistedt = t;
       }
-      persistedh = h;
-      persistedt = t;
     } else {
       errorDecoder(mySHTC3.lastStatus);
       THEENGS_LOG_ERROR(F("Failed to read from SHTC3 sensor!" CR));

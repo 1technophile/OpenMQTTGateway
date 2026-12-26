@@ -43,7 +43,7 @@ void setupHCSR04() {
 }
 
 void MeasureDistance() {
-  if (millis() > (timeHCSR04 + TimeBetweenReadingHCSR04)) {
+  if ((unsigned long)(millis() - timeHCSR04) >= TimeBetweenReadingHCSR04) {
     timeHCSR04 = millis();
     THEENGS_LOG_TRACE(F("Creating HCSR04 buffer" CR));
     StaticJsonDocument<JSON_MSG_BUFFER> HCSR04dataBuffer;
@@ -53,11 +53,11 @@ void MeasureDistance() {
     digitalWrite(HCSR04_TRI_GPIO, HIGH);
     delayMicroseconds(10);
     digitalWrite(HCSR04_TRI_GPIO, LOW);
-    unsigned long duration = pulseIn(HCSR04_ECH_GPIO, HIGH);
-    if (isnan(duration)) {
+    unsigned long duration = pulseIn(HCSR04_ECH_GPIO, HIGH, 30000);
+    if (duration == 0) {
       THEENGS_LOG_ERROR(F("Failed to read from HC SR04 sensor!" CR));
     } else {
-      static unsigned int distance = 99999;
+      static unsigned int distance = 65535;
       unsigned int d = duration / 58.2;
       HCSR04data["distance"] = (int)d;
       if (d > distance) {

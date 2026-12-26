@@ -56,7 +56,7 @@ void setupINA226() {
 }
 
 void MeasureINA226() {
-  if (millis() > (timeINA226 + TimeBetweenReadingINA226)) { //retrieving value of temperature and humidity of the box from DHT every xUL
+  if ((unsigned long)(millis() - timeINA226) >= TimeBetweenReadingINA226) { //retrieving value of temperature and humidity of the box from DHT every xUL
     timeINA226 = millis();
     THEENGS_LOG_TRACE(F("Creating INA226 buffer" CR));
     StaticJsonDocument<JSON_MSG_BUFFER> INA226dataBuffer;
@@ -69,7 +69,7 @@ void MeasureINA226() {
     // The register holds a signed two's complement value, so a reverse current reads as negative
     int16_t shuntvolt = (int16_t)readRegister(0x01);
     float current = shuntvolt * 0.0000025 / rShunt; // * LSB / R
-    float power = abs(volt * current);
+    float power = fabs(volt * current);
 
     INA226data["volt"] = volt;
     INA226data["current"] = current;
