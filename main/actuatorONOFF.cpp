@@ -141,6 +141,9 @@ void overLimitTemp(void* pvParameters) {
     vTaskDelay(TimeBetweenReadingIntTemp);
   }
 #    endif
+#    if defined(ESP32)
+  vTaskDelete(NULL);
+#    endif
 }
 #  endif
 
@@ -199,6 +202,11 @@ void XtoONOFF(const char* topicOri, JsonObject& ONOFFdata) {
         THEENGS_LOG_NOTICE(F("MQTTtoONOFF high_pulse ok" CR));
         THEENGS_LOG_NOTICE(F("GPIO number: %d" CR), gpio);
         int pulselength = ONOFFdata["pulse_length"] | 500;
+        if (pulselength < 0) {
+          pulselength = 0;
+        } else if (pulselength > 5000) {
+          pulselength = 5000;
+        }
         THEENGS_LOG_NOTICE(F("Pulse length: %d ms" CR), pulselength);
         pinMode(gpio, OUTPUT);
         digitalWrite(gpio, HIGH);
@@ -208,6 +216,11 @@ void XtoONOFF(const char* topicOri, JsonObject& ONOFFdata) {
         THEENGS_LOG_NOTICE(F("MQTTtoONOFF low_pulse ok" CR));
         THEENGS_LOG_NOTICE(F("GPIO number: %d" CR), gpio);
         int pulselength = ONOFFdata["pulse_length"] | 500;
+        if (pulselength < 0) {
+          pulselength = 0;
+        } else if (pulselength > 5000) {
+          pulselength = 5000;
+        }
         THEENGS_LOG_NOTICE(F("Pulse length: %d ms" CR), pulselength);
         pinMode(gpio, OUTPUT);
         digitalWrite(gpio, LOW);
@@ -268,8 +281,8 @@ void XtoONOFF(const char* topicOri, const char* datacallback) {
     }
 #    endif
     // we acknowledge the sending by publishing the value to an acknowledgement topic
-    char b = ON;
-    pub(subjectGTWONOFFtoMQTT, &b);
+    char b[2] = {static_cast<char>(ON), '\0'};
+    pub(subjectGTWONOFFtoMQTT, b);
   }
 }
 #  endif

@@ -109,14 +109,18 @@ void XtoFASTLED(const char* topicOri, JsonObject& jsonData) {
 
   if (cmpToMainTopic(topicOri, subjectMQTTtoFASTLEDsetled)) {
     THEENGS_LOG_TRACE(F("MQTTtoFASTLED JSON analysis" CR));
-    int ledNr = jsonData["led"];
+    int ledNr = jsonData["led"] | -1;
     THEENGS_LOG_NOTICE(F("Led numero: %d" CR), ledNr);
     const char* color = jsonData["hex"];
+    if (color == nullptr) {
+      THEENGS_LOG_WARNING(F("MQTTtoFASTLED missing hex color" CR));
+      return;
+    }
     THEENGS_LOG_NOTICE(F("Color hex: %s" CR), color);
 
     long number = (long)strtol(color, NULL, 16);
     bool blink = jsonData["blink"];
-    if (ledNr <= FASTLED_NUM_LEDS) {
+    if (ledNr >= 0 && ledNr < FASTLED_NUM_LEDS) {
       THEENGS_LOG_NOTICE(F("Blink: %d" CR), blink);
       blinkLED[ledNr] = blink;
       leds[ledNr] = number;
@@ -131,6 +135,9 @@ void XtoFASTLED(const char* topicOri, const char* datacallback) {
   currentLEDState = GENERAL;
   long number = 0;
   if (cmpToMainTopic(topicOri, subjectMQTTtoFASTLED)) {
+    if (datacallback == nullptr || datacallback[0] == '\0') {
+      return;
+    }
     number = (long)strtol(&datacallback[1], NULL, 16);
     THEENGS_LOG_NOTICE(F("Number: %l" CR), number);
     for (int i = 0; i < FASTLED_NUM_LEDS; i++) {
@@ -138,11 +145,17 @@ void XtoFASTLED(const char* topicOri, const char* datacallback) {
     }
     FastLED.show();
   } else if (cmpToMainTopic(topicOri, subjectMQTTtoFASTLEDsetbrightness)) {
+    if (datacallback == nullptr || datacallback[0] == '\0') {
+      return;
+    }
     number = (long)strtol(&datacallback[1], NULL, 16);
     THEENGS_LOG_NOTICE(F("Number: %l" CR), number);
     FastLED.setBrightness(number);
     FastLED.show();
   } else if (cmpToMainTopic(topicOri, subjectMQTTtoFASTLEDsetanimation)) {
+    if (datacallback == nullptr) {
+      return;
+    }
     String payload = datacallback;
     THEENGS_LOG_NOTICE(F("Datacallback: %s" CR), datacallback);
     if (strstr(datacallback, "fire") != NULL) {
@@ -215,8 +228,8 @@ void Fire2012WithPalette() {
   }
 
   // Step 3.  Randomly ignite new 'sparks' of heat near the bottom
-  if (random8() < SPARKING) {
-    int y = random8(7);
+  if (FASTLED_NUM_LEDS > 0 && random8() < SPARKING) {
+    int y = random8(FASTLED_NUM_LEDS < 7 ? FASTLED_NUM_LEDS : 7);
     heat[y] = qadd8(heat[y], random8(160, 255));
   }
 
