@@ -80,12 +80,14 @@ int newDevices = 0;
 
 static BLEdevice NO_BT_DEVICE_FOUND = {
     {0},
+    {0},
     0,
     false,
     false,
     false,
     false,
-    (char)UNKWNON_MODEL,
+    UNKWNON_MODEL,
+    0,
     0,
 };
 static bool oneWhite = false;
@@ -144,8 +146,8 @@ String stateBTMeasures(bool start) {
   jo["pubuuid4topic"] = BTConfig.pubBeaconUuidForTopic;
   jo["ignoreWBlist"] = BTConfig.ignoreWBlist;
   jo["forcepscn"] = BTConfig.forcePassiveScan;
-  jo["tskstck"] = uxTaskGetStackHighWaterMark(xProcBLETaskHandle);
-  jo["crstck"] = uxTaskGetStackHighWaterMark(xCoreTaskHandle);
+  jo["tskstck"] = xProcBLETaskHandle ? uxTaskGetStackHighWaterMark(xProcBLETaskHandle) : 0;
+  jo["crstck"] = xCoreTaskHandle ? uxTaskGetStackHighWaterMark(xCoreTaskHandle) : 0;
   jo["enabled"] = BTConfig.enabled;
   jo["scnct"] = scanCount;
 #  if BLEDecoder
@@ -458,6 +460,9 @@ void createOrUpdateDevice(const char* mac, uint8_t flags, int model, int mac_typ
 }
 
 void updateDevicesStatus() {
+  if (xSemaphoreTake(semaphoreCreateOrUpdateDevice, pdMS_TO_TICKS(QueueSemaphoreTimeOutTask)) == pdFALSE) {
+    return;
+  }
   for (vector<BLEdevice*>::iterator it = devices.begin(); it != devices.end(); ++it) {
     BLEdevice* p = *it;
     unsigned long now = millis();
@@ -470,7 +475,7 @@ void updateDevicesStatus() {
     }
     // Device tracker devices
     if (isTracker) { // We apply the offline status only for tracking device, can be extended further to all the devices
-      if ((p->lastUpdate != 0) && (p->lastUpdate < (now - BTConfig.presenceAwayTimer) && (now > BTConfig.presenceAwayTimer)) &&
+      if ((p->lastUpdate != 0) && ((now - p->lastUpdate) > BTConfig.presenceAwayTimer) &&
           (BTConfig.ignoreWBlist || ((!oneWhite || isWhite(p)) && !isBlack(p)))) { // Only if WBlist is disabled OR ((no white MAC OR this MAC is white) AND not a black listed MAC)) {
         StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
         JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
@@ -484,7 +489,7 @@ void updateDevicesStatus() {
     }
     // Moving detection devices (devices with an accelerometer)
     if (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::BC08) {
-      if ((p->lastUpdate != 0) && (p->lastUpdate < (now - BTConfig.movingTimer) && (now > BTConfig.movingTimer)) &&
+      if ((p->lastUpdate != 0) && ((now - p->lastUpdate) > BTConfig.movingTimer) &&
           (BTConfig.ignoreWBlist || ((!oneWhite || isWhite(p)) && !isBlack(p)))) { // Only if WBlist is disabled OR ((no white MAC OR this MAC is white) AND not a black listed MAC)) {
         StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
         JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
@@ -498,6 +503,7 @@ void updateDevicesStatus() {
     }
 #  endif
   }
+  xSemaphoreGive(semaphoreCreateOrUpdateDevice);
 }
 
 void dumpDevices() {
@@ -690,23 +696,34 @@ void procBLETask(void* pvParameters) {
       BLEdata["mac_type"] = advertisedDevice->getAddress().getType();
       BLEdata["adv_type"] = advertisedDevice->getAdvType();
       THEENGS_LOG_NOTICE(F("BT Device detected: %s" CR), BLEdata["id"].as<const char*>());
-      BLEdevice* device = getDeviceByMac(BLEdata["id"].as<const char*>());
+      int devModelId = UNKWNON_MODEL;
+      bool devConnect = false;
+      bool devIsWhite = false;
+      bool devIsBlack = false;
+      if (xSemaphoreTake(semaphoreCreateOrUpdateDevice, pdMS_TO_TICKS(QueueSemaphoreTimeOutTask)) == pdTRUE) {
+        BLEdevice* device = getDeviceByMac(BLEdata["id"].as<const char*>());
+        devModelId = device->sensorModel_id;
+        devConnect = device->connect;
+        devIsWhite = isWhite(device);
+        devIsBlack = isBlack(device);
+        xSemaphoreGive(semaphoreCreateOrUpdateDevice);
+      }
 
 #  if BLEDecoder
       // A BM2 or BM6 may deliver its data by its 16 bytes encrypted advertisement, recognised in process_bledata
-      bool filterable = (device->sensorModel_id != TheengsDecoder::BLE_ID_NUM::BM2 &&
-                         device->sensorModel_id != TheengsDecoder::BLE_ID_NUM::BM6) ||
+      bool filterable = (devModelId != TheengsDecoder::BLE_ID_NUM::BM2 &&
+                         devModelId != TheengsDecoder::BLE_ID_NUM::BM6) ||
                         advertisedDevice->getManufacturerData().length() != 16;
 #  else
       bool filterable = true;
 #  endif
-      if (BTConfig.filterConnectable && device->connect && filterable) {
+      if (BTConfig.filterConnectable && devConnect && filterable) {
         THEENGS_LOG_NOTICE(F("Filtered connectable device" CR));
         delete (advertisedDevice);
         continue;
       }
 
-      if (BTConfig.ignoreWBlist || ((!oneWhite || isWhite(device)) && !isBlack(device))) { // Only if WBlist is disabled OR ((no white MAC OR this MAC is white) AND not a black listed MAC)
+      if (BTConfig.ignoreWBlist || ((!oneWhite || devIsWhite) && !devIsBlack)) { // Only if WBlist is disabled OR ((no white MAC OR this MAC is white) AND not a black listed MAC)
         if (advertisedDevice->haveName())
           BLEdata["name"] = (char*)advertisedDevice->getName().c_str();
         if (advertisedDevice->haveManufacturerData()) {
@@ -758,7 +775,7 @@ void BLEscan() {
   THEENGS_LOG_NOTICE(F("Scan begin" CR));
   BLEScan* pBLEScan = BLEDevice::getScan();
   pBLEScan->setScanCallbacks(&scanCallbacks);
-  if ((millis() > (timeBetweenActive + BTConfig.intervalActiveScan) || BTConfig.intervalActiveScan == BTConfig.BLEinterval) && !BTConfig.forcePassiveScan) {
+  if (((millis() - timeBetweenActive) > BTConfig.intervalActiveScan || BTConfig.intervalActiveScan == BTConfig.BLEinterval) && !BTConfig.forcePassiveScan) {
     pBLEScan->setActiveScan(true);
     timeBetweenActive = millis();
   } else {
@@ -821,87 +838,134 @@ void failPendingBLEActions() {
   BLEactions.clear();
 }
 
+struct BLEConnectTarget {
+  char macAdr[18];
+  int macType;
+  int sensorModel_id;
+};
+
+static bool BLEconnectTarget(const BLEConnectTarget& target) {
+  THEENGS_LOG_TRACE(F("Model to connect found: %s" CR), target.macAdr);
+  NimBLEAddress addr((const char*)target.macAdr, target.macType);
+  bool clearConnect = false;
+  if (target.sensorModel_id == BLEconectable::id::LYWSD03MMC ||
+      target.sensorModel_id == BLEconectable::id::MHO_C401) {
+    LYWSD03MMC_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+    BLEclient.publishData();
+  } else if (target.sensorModel_id == BLEconectable::id::DT24_BLE) {
+    DT24_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+    BLEclient.publishData();
+  } else if (target.sensorModel_id == TheengsDecoder::BLE_ID_NUM::BM2) {
+    BM2_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+    BLEclient.publishData();
+  } else if (target.sensorModel_id == TheengsDecoder::BLE_ID_NUM::BM6) {
+    BM6_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+    BLEclient.publishData();
+  } else if (target.sensorModel_id == TheengsDecoder::BLE_ID_NUM::HHCCJCY01HHCC) {
+    HHCCJCY01HHCC_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+    BLEclient.publishData();
+  } else if (target.sensorModel_id == BLEconectable::id::XMWSDJ04MMC) {
+    XMWSDJ04MMC_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+    BLEclient.publishData();
+  } else if (target.sensorModel_id == TheengsDecoder::BLE_ID_NUM::SBS1) {
+    SBS1_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+  } else if (target.sensorModel_id == TheengsDecoder::BLE_ID_NUM::SBBT) {
+    SBBT_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+  } else if (target.sensorModel_id == TheengsDecoder::BLE_ID_NUM::SBCU) {
+    SBCU_connect BLEclient(addr);
+    BLEclient.processActions(BLEactions);
+  } else {
+    GENERIC_connect BLEclient(addr);
+    if (BLEclient.processActions(BLEactions)) {
+      // If we don't regularly connect to this, disable connections so advertisements
+      // won't be filtered if BLE_FILTER_CONNECTABLE is set.
+      clearConnect = true;
+    }
+  }
+  if (BLEactions.size() > 0) {
+    std::vector<BLEAction> swap;
+    for (auto& it : BLEactions) {
+      if (it.addr == addr) {
+        if (!it.complete && --it.ttl) {
+          swap.push_back(it);
+        } else if (target.sensorModel_id != BLEconectable::id::DT24_BLE &&
+                   target.sensorModel_id != TheengsDecoder::BLE_ID_NUM::HHCCJCY01HHCC &&
+                   target.sensorModel_id != BLEconectable::id::LYWSD03MMC &&
+                   target.sensorModel_id != TheengsDecoder::BLE_ID_NUM::BM2 &&
+                   target.sensorModel_id != TheengsDecoder::BLE_ID_NUM::BM6 &&
+                   target.sensorModel_id != BLEconectable::id::MHO_C401 &&
+                   target.sensorModel_id != BLEconectable::id::XMWSDJ04MMC) {
+          // if irregulary connected to and connection failed clear the connect flag.
+          clearConnect = true;
+        }
+      } else {
+        swap.push_back(it);
+      }
+    }
+    std::swap(BLEactions, swap);
+  }
+  if (clearConnect) {
+    if (xSemaphoreTake(semaphoreCreateOrUpdateDevice, pdMS_TO_TICKS(QueueSemaphoreTimeOutTask)) == pdTRUE) {
+      BLEdevice* d = getDeviceByMac(target.macAdr);
+      if (d != &NO_BT_DEVICE_FOUND) {
+        d->connect = false;
+      }
+      xSemaphoreGive(semaphoreCreateOrUpdateDevice);
+    }
+  }
+  return true;
+}
+
 void BLEconnect() {
   if (!BTProcessLock) {
     THEENGS_LOG_NOTICE(F("BLE Connect begin" CR));
     do {
-      bool processed = false;
-      for (vector<BLEdevice*>::iterator it = devices.begin(); it != devices.end(); ++it) {
-        BLEdevice* p = *it;
-        if (p->connect) {
-          if (inAdvertMode(p) && !hasPendingBLEAction(p)) {
-            continue; // Its data comes from its advertisements, connect only to run an action
-          }
-          processed = true;
-          THEENGS_LOG_TRACE(F("Model to connect found: %s" CR), p->macAdr);
-          NimBLEAddress addr((const char*)p->macAdr, p->macType);
-          if (p->sensorModel_id == BLEconectable::id::LYWSD03MMC ||
-              p->sensorModel_id == BLEconectable::id::MHO_C401) {
-            LYWSD03MMC_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-            BLEclient.publishData();
-          } else if (p->sensorModel_id == BLEconectable::id::DT24_BLE) {
-            DT24_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-            BLEclient.publishData();
-          } else if (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::BM2) {
-            BM2_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-            BLEclient.publishData();
-          } else if (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::BM6) {
-            BM6_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-            BLEclient.publishData();
-          } else if (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::HHCCJCY01HHCC) {
-            HHCCJCY01HHCC_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-            BLEclient.publishData();
-          } else if (p->sensorModel_id == BLEconectable::id::XMWSDJ04MMC) {
-            XMWSDJ04MMC_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-            BLEclient.publishData();
-          } else if (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::SBS1) {
-            SBS1_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-          } else if (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::SBBT) {
-            SBBT_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-          } else if (p->sensorModel_id == TheengsDecoder::BLE_ID_NUM::SBCU) {
-            SBCU_connect BLEclient(addr);
-            BLEclient.processActions(BLEactions);
-          } else {
-            GENERIC_connect BLEclient(addr);
-            if (BLEclient.processActions(BLEactions)) {
-              // If we don't regularly connect to this, disable connections so advertisements
-              // won't be filtered if BLE_FILTER_CONNECTABLE is set.
-              p->connect = false;
+      std::vector<BLEConnectTarget> targets;
+      if (xSemaphoreTake(semaphoreCreateOrUpdateDevice, pdMS_TO_TICKS(QueueSemaphoreTimeOutTask)) == pdTRUE) {
+        for (vector<BLEdevice*>::iterator it = devices.begin(); it != devices.end(); ++it) {
+          BLEdevice* p = *it;
+          if (p->connect) {
+            if (inAdvertMode(p) && !hasPendingBLEAction(p)) {
+              continue; // Its data comes from its advertisements, connect only to run an action
             }
-          }
-          if (BLEactions.size() > 0) {
-            std::vector<BLEAction> swap;
-            for (auto& it : BLEactions) {
-              if (!it.complete && --it.ttl) {
-                swap.push_back(it);
-              } else if (it.addr == NimBLEAddress(p->macAdr, p->macType)) {
-                if (p->sensorModel_id != BLEconectable::id::DT24_BLE &&
-                    p->sensorModel_id != TheengsDecoder::BLE_ID_NUM::HHCCJCY01HHCC &&
-                    p->sensorModel_id != BLEconectable::id::LYWSD03MMC &&
-                    p->sensorModel_id != TheengsDecoder::BLE_ID_NUM::BM2 &&
-                    p->sensorModel_id != TheengsDecoder::BLE_ID_NUM::BM6 &&
-                    p->sensorModel_id != BLEconectable::id::MHO_C401 &&
-                    p->sensorModel_id != BLEconectable::id::XMWSDJ04MMC) {
-                  // if irregulary connected to and connection failed clear the connect flag.
-                  p->connect = false;
-                }
-              }
-            }
-            std::swap(BLEactions, swap);
+            BLEConnectTarget target;
+            strlcpy(target.macAdr, p->macAdr, sizeof(target.macAdr));
+            target.macType = p->macType;
+            target.sensorModel_id = p->sensorModel_id;
+            targets.push_back(target);
           }
         }
+        xSemaphoreGive(semaphoreCreateOrUpdateDevice);
       }
-      // Action TTLs only decrease while a device is processed
-      if (!processed && BLEactions.size() > 0) {
-        failPendingBLEActions();
+      for (const auto& target : targets) {
+        BLEconnectTarget(target);
+      }
+      // Action TTLs only decrease while their target device is processed; fail any
+      // remaining actions that have no connectable target in this pass.
+      if (BLEactions.size() > 0) {
+        bool anyTargetHasAction = false;
+        for (const auto& act : BLEactions) {
+          for (const auto& target : targets) {
+            if (act.addr == NimBLEAddress((const char*)target.macAdr, target.macType)) {
+              anyTargetHasAction = true;
+              break;
+            }
+          }
+          if (anyTargetHasAction) {
+            break;
+          }
+        }
+        if (!anyTargetHasAction) {
+          failPendingBLEActions();
+        }
       }
     } while (BLEactions.size() > 0);
     THEENGS_LOG_NOTICE(F("BLE Connect end" CR));
@@ -924,10 +988,20 @@ void stopProcessing(bool deinit) {
     if (xSemaphoreTake(semaphoreBLEOperation, pdMS_TO_TICKS(5000)) == pdTRUE) {
       THEENGS_LOG_NOTICE(F("Stopping BLE tasks" CR));
       //Suspending, deleting tasks and stopping BT to free memory
-      vTaskSuspend(xCoreTaskHandle);
-      vTaskDelete(xCoreTaskHandle);
-      vTaskSuspend(xProcBLETaskHandle);
-      vTaskDelete(xProcBLETaskHandle);
+      if (xCoreTaskHandle != nullptr) {
+        vTaskSuspend(xCoreTaskHandle);
+        vTaskDelete(xCoreTaskHandle);
+        xCoreTaskHandle = nullptr;
+      }
+      if (xProcBLETaskHandle != nullptr) {
+        vTaskSuspend(xProcBLETaskHandle);
+        vTaskDelete(xProcBLETaskHandle);
+        xProcBLETaskHandle = nullptr;
+      }
+      NimBLEAdvertisedDevice* staleDevice = nullptr;
+      while (xQueueReceive(BLEQueue, &staleDevice, 0) == pdTRUE) {
+        delete staleDevice;
+      }
       xSemaphoreGive(semaphoreBLEOperation);
     }
     // Using deinit to free memory, should only be used if we are going to restart the gateway
@@ -943,7 +1017,7 @@ void coreTask(void* pvParameters) {
       if (xSemaphoreTake(semaphoreBLEOperation, pdMS_TO_TICKS(30000)) == pdTRUE) {
         BLEscan();
         // Launching a connect every TimeBtwConnect
-        if (millis() > (timeBetweenConnect + BTConfig.intervalConnect) && BTConfig.bleConnect) {
+        if ((millis() - timeBetweenConnect) > BTConfig.intervalConnect && BTConfig.bleConnect) {
           timeBetweenConnect = millis();
           BLEconnect();
         }
@@ -1118,7 +1192,7 @@ void launchBTDiscovery(bool overrideDiscovery) {
                 THEENGS_LOG_ERROR(F("JSON deserialization of Theengs properties overflowed (error %s), buffer capacity: %u. Program might crash. Properties json: %s" CR),
                                   error.c_str(), jsonBuffer.capacity(), properties.c_str());
               } else {
-                THEENGS_LOG_ERROR(F("JSON deserialization of Theengs properties errored: %" CR),
+                THEENGS_LOG_ERROR(F("JSON deserialization of Theengs properties errored: %s" CR),
                                   error.c_str());
               }
             }
@@ -1520,9 +1594,13 @@ void process_bledata(JsonObject& BLEdata) {
     // Ciphertext to bytes
     String cipherHex = BLEdata["cipher"].as<String>();
     int cipherlen = cipherHex.length() / 2; // Number of bytes in ciphertext
-    unsigned char ciphertext[cipherlen];
-    int ciphertextlen = hexToBytes(BLEdata["cipher"].as<String>(), ciphertext, cipherlen);
-    unsigned char decrypted[cipherlen];
+    if (cipherlen <= 0 || cipherlen > 64) {
+      THEENGS_LOG_ERROR(F("[BLEDecryptor] Invalid ciphertext length %d" CR), cipherlen);
+      return;
+    }
+    unsigned char ciphertext[64];
+    int ciphertextlen = hexToBytes(cipherHex, ciphertext, cipherlen);
+    unsigned char decrypted[64];
 
     // Decrypt ciphertext
     if (BLEdata["encr"].as<int>() == 1 || BLEdata["encr"].as<int>() == 2) {
@@ -1531,6 +1609,7 @@ void process_bledata(JsonObject& BLEdata) {
       mbedtls_ccm_init(&ctx);
       if (mbedtls_ccm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, bleaeskey, 128) != 0) {
         THEENGS_LOG_ERROR(F("[BLEDecryptor] Failed to set AES key to mbedtls" CR));
+        mbedtls_ccm_free(&ctx);
         return;
       }
 
@@ -1539,6 +1618,7 @@ void process_bledata(JsonObject& BLEdata) {
       int miclen = hexToBytes(BLEdata["mic"].as<String>(), mic, 4);
       if (miclen != 4) {
         THEENGS_LOG_ERROR(F("[BLEDecryptor] Invalid MIC length %d" CR), miclen);
+        mbedtls_ccm_free(&ctx);
         return;
       }
 
@@ -1572,7 +1652,7 @@ void process_bledata(JsonObject& BLEdata) {
         BLEdata["servicedata"] = NimBLEUtils::dataToHexString(decrypted, ciphertextlen);
       } else if (BLEdata["encr"].as<int>() == 2) { // BTHomeV2
         // Build new servicedata
-        uint8_t newservicedata[3 + ciphertextlen];
+        uint8_t newservicedata[3 + 64];
         newservicedata[0] = 0x40; // Decrypted BTHomeV2 Packet Type
         newservicedata[1] = 0x00; // Packet counter which the PVVX BTHome non-encrypted has but the encrypted does not
         newservicedata[2] = 0x00; // **TODO Convert the ctr to the packet counter or just stick with 0?
@@ -1613,8 +1693,12 @@ void process_bledata(JsonObject& BLEdata) {
       }
 
       // Build new manufacturerdata
-      unsigned char manufacturerdata[10 + ciphertextlen];
+      unsigned char manufacturerdata[10 + 64];
       int manufacturerdatalen = hexToBytes(BLEdata["manufacturerdata"].as<String>(), manufacturerdata, 10);
+      if (manufacturerdatalen != 10) {
+        THEENGS_LOG_ERROR(F("[BLEDecryptor] Invalid manufacturerdata length %d" CR), manufacturerdatalen);
+        return;
+      }
       manufacturerdata[2] = 0x11; // Replace byte 2 with "11" indicate decrypted data
       manufacturerdata[7] = 0xff; // Replace byte 7 with "ff" to indicate decrypted data
       manufacturerdata[8] = 0xff; // Replace byte 8 with "ff" to indicate decrypted data
@@ -1832,21 +1916,31 @@ void BTforceScan() {
 }
 
 void immediateBTAction(void* pvParameters) {
-  if (BLEactions.size()) {
-    // Immediate action; we need to prevent the normal connection action and stop scanning
-    BTProcessLock = true;
-    NimBLEScan* pScan = NimBLEDevice::getScan();
-    if (pScan->isScanning()) {
-      pScan->stop();
-    }
+  // Immediate action; we need to prevent the normal connection action and stop scanning
+  BTProcessLock = true;
+  NimBLEScan* pScan = NimBLEDevice::getScan();
+  if (pScan->isScanning()) {
+    pScan->stop();
+  }
 
-    if (xSemaphoreTake(semaphoreBLEOperation, pdMS_TO_TICKS(5000)) == pdTRUE) {
+  if (xSemaphoreTake(semaphoreBLEOperation, pdMS_TO_TICKS(5000)) == pdTRUE) {
+    if (!BLEactions.empty()) {
+      BLEConnectTarget target = {};
+      bool hasTarget = false;
       if (xSemaphoreTake(semaphoreCreateOrUpdateDevice, pdMS_TO_TICKS(QueueSemaphoreTimeOutTask)) == pdTRUE) {
-        // swap the vectors so only this device is processed
-        std::vector<BLEdevice*> dev_swap;
-        dev_swap.push_back(getDeviceByMac(BLEactions.back().addr.toString().c_str()));
-        std::swap(devices, dev_swap);
+        BLEdevice* dev = getDeviceByMac(BLEactions.back().addr.toString().c_str());
+        if (dev != &NO_BT_DEVICE_FOUND) {
+          strlcpy(target.macAdr, dev->macAdr, sizeof(target.macAdr));
+          target.macType = dev->macType;
+          target.sensorModel_id = dev->sensorModel_id;
+          hasTarget = true;
+        }
+        xSemaphoreGive(semaphoreCreateOrUpdateDevice);
+      } else {
+        THEENGS_LOG_ERROR(F("CreateOrUpdate Semaphore NOT taken" CR));
+      }
 
+      if (hasTarget) {
         std::vector<BLEAction> act_swap;
         act_swap.push_back(BLEactions.back());
         BLEactions.pop_back();
@@ -1854,37 +1948,35 @@ void immediateBTAction(void* pvParameters) {
 
         // Unlock here to allow the action to be performed
         BTProcessLock = false;
-        BLEconnect();
+        do {
+          BLEconnectTarget(target);
+        } while (BLEactions.size() > 0);
         // back to normal
-        std::swap(devices, dev_swap);
         std::swap(BLEactions, act_swap);
-        xSemaphoreGive(semaphoreCreateOrUpdateDevice);
       } else {
-        THEENGS_LOG_ERROR(F("CreateOrUpdate Semaphore NOT taken" CR));
-        // Release the process lock we took above; otherwise a transient
-        // semaphore-contention failure here leaves BTProcessLock=true and
-        // wedges the BLE scanner/connect subsystem until a restart.
+        StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
+        JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
+        BLEdata["id"] = BLEactions.back().addr.toString();
+        BLEdata["success"] = false;
+        buildTopicFromId(BLEdata, subjectBTtoMQTT);
+        enqueueJsonObject(BLEdata, QueueSemaphoreTimeOutTask);
+        BLEactions.pop_back();
         BTProcessLock = false;
       }
-
-      // If we stopped the scheduled connect for this action, do the scheduled now
-      if (millis() > (timeBetweenConnect + BTConfig.intervalConnect) && BTConfig.bleConnect) {
-        timeBetweenConnect = millis();
-        BLEconnect();
-      }
-      xSemaphoreGive(semaphoreBLEOperation);
     } else {
-      THEENGS_LOG_ERROR(F("BLE busy - immediateBTAction not sent" CR));
-      gatewayState = GatewayState::ERROR;
-      StaticJsonDocument<JSON_MSG_BUFFER> BLEdataBuffer;
-      JsonObject BLEdata = BLEdataBuffer.to<JsonObject>();
-      BLEdata["id"] = BLEactions.back().addr.toString();
-      BLEdata["success"] = false;
-      buildTopicFromId(BLEdata, subjectBTtoMQTT);
-      enqueueJsonObject(BLEdata, QueueSemaphoreTimeOutTask);
-      BLEactions.pop_back();
       BTProcessLock = false;
     }
+
+    // If we stopped the scheduled connect for this action, do the scheduled now
+    if ((millis() - timeBetweenConnect) > BTConfig.intervalConnect && BTConfig.bleConnect) {
+      timeBetweenConnect = millis();
+      BLEconnect();
+    }
+    xSemaphoreGive(semaphoreBLEOperation);
+  } else {
+    THEENGS_LOG_ERROR(F("BLE busy - immediateBTAction not sent" CR));
+    gatewayState = GatewayState::ERROR;
+    BTProcessLock = false;
   }
   vTaskDelete(NULL);
 }
