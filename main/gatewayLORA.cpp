@@ -137,10 +137,13 @@ void launchLORADiscovery(bool overrideDiscovery) {
     if (overrideDiscovery || !isDiscovered(pdevice)) {
       size_t numRows = sizeof(LORAparameters) / sizeof(LORAparameters[0]);
       for (int i = 0; i < numRows; i++) {
+        size_t paramLen = strlen(LORAparameters[i][0]);
         if (strstr(pdevice->uniqueId, LORAparameters[i][0]) != 0) {
           // Remove the key from the unique id to extract the device id
           String idWoKey = pdevice->uniqueId;
-          idWoKey.remove(idWoKey.length() - (strlen(LORAparameters[i][0]) + 1));
+          if (idWoKey.length() > paramLen) {
+            idWoKey.remove(idWoKey.length() - (paramLen + 1));
+          }
           THEENGS_LOG_TRACE(F("idWoKey %s" CR), idWoKey.c_str());
           String value_template = "{{ value_json." + String(LORAparameters[i][0]) + " | is_defined }}";
 
@@ -433,7 +436,7 @@ void setupLORA() {
 
   if (!LoRa.begin(LORAConfig.frequency)) {
     THEENGS_LOG_ERROR(F("gatewayLORA setup failed!" CR));
-    while (1);
+    return;
   }
   LORAConfig_apply();
   LoRa.receive();
@@ -534,15 +537,26 @@ void XtoLORA(const char* topicOri, JsonObject& LORAdata) { // json object decodi
     LORAConfig_fromJson(LORAdata);
     LORAConfig_apply();
     if (message || hex) {
-      LoRa.beginPacket();
       uint8_t deviceId = _determineDevice(LORAdata);
+      if (deviceId != WIPHONE && hex) {
+        size_t hexLen = strlen(hex);
+        if (hexLen == 0 || (hexLen % 2) != 0 || hexLen > 510) {
+          THEENGS_LOG_ERROR(F("MQTTtoLORA invalid hex length" CR));
+          return;
+        }
+      }
+      LoRa.beginPacket();
       if (deviceId == WIPHONE) {
         _MQTTtoWiPhone(LORAdata);
       } else if (hex) {
         // We have hex data: create convert to binary
-        byte raw[strlen(hex) / 2];
-        TheengsUtils::_hexToRaw(hex, raw, sizeof(raw));
-        LoRa.write((uint8_t*)raw, sizeof(raw));
+        size_t rawLen = strlen(hex) / 2;
+        byte raw[rawLen];
+        if (!TheengsUtils::_hexToRaw(hex, raw, rawLen)) {
+          THEENGS_LOG_ERROR(F("MQTTtoLORA hex conversion failed" CR));
+          return;
+        }
+        LoRa.write((uint8_t*)raw, rawLen);
       } else {
         // ascii payload
         LoRa.print(message);

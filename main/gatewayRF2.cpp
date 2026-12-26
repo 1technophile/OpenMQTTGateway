@@ -60,7 +60,7 @@ struct RF2rxd {
   bool hasNewData;
 };
 
-RF2rxd rf2rd;
+volatile RF2rxd rf2rd;
 
 #  ifdef ZmqttDiscovery
 #    include "config_mqttDiscovery.h"
@@ -81,7 +81,7 @@ void RF2toMQTTdiscovery(JsonObject& data) {
 
   String switchname;
   switchname = "RF2_" + String((int)data["unit"]) + "_" +
-               String((int)data["groupbit"]) + "_" +
+               String((int)data["groupBit"]) + "_" +
                String((unsigned long)data["address"]);
 
   char* switchRF[8] = {"switch",
@@ -113,16 +113,25 @@ void RF2toMQTTdiscovery(JsonObject& data) {
 
 void RF2toX() {
   if (rf2rd.hasNewData) {
+    RF2rxd localRf2rd;
+    noInterrupts();
+    localRf2rd.period = rf2rd.period;
+    localRf2rd.address = rf2rd.address;
+    localRf2rd.groupBit = rf2rd.groupBit;
+    localRf2rd.unit = rf2rd.unit;
+    localRf2rd.switchType = rf2rd.switchType;
+    rf2rd.hasNewData = false;
+    interrupts();
+
     StaticJsonDocument<JSON_MSG_BUFFER> RF2dataBuffer;
     JsonObject RF2data = RF2dataBuffer.to<JsonObject>();
-    rf2rd.hasNewData = false;
 
     THEENGS_LOG_TRACE(F("Rcv. RF2" CR));
-    RF2data["unit"] = (int)rf2rd.unit;
-    RF2data["groupBit"] = (int)rf2rd.groupBit;
-    RF2data["period"] = (int)rf2rd.period;
-    RF2data["address"] = (unsigned long)rf2rd.address;
-    RF2data["switchType"] = (int)rf2rd.switchType;
+    RF2data["unit"] = (int)localRf2rd.unit;
+    RF2data["groupBit"] = (int)localRf2rd.groupBit;
+    RF2data["period"] = (int)localRf2rd.period;
+    RF2data["address"] = (unsigned long)localRf2rd.address;
+    RF2data["switchType"] = (int)localRf2rd.switchType;
 #  ifdef ZmqttDiscovery //component creation for HA
     if (SYSConfig.discovery)
       RF2toMQTTdiscovery(RF2data);
@@ -238,7 +247,7 @@ void XtoRF2(const char* topicOri, const char* datacallback) {
     MQTTAddress = String(valueCODE);
     MQTTperiod = String(valuePERIOD);
     MQTTunit = String(valueUNIT);
-    MQTTgroupBit = String(rf2rd.groupBit);
+    MQTTgroupBit = String(valueGROUP);
     MQTTswitchType = String(boolSWITCHTYPE);
     MQTTdimLevel = String(valueDIM);
     String MQTTRF2string;

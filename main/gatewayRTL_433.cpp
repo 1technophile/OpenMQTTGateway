@@ -127,16 +127,23 @@ void launchRTL_433Discovery(bool overrideDiscovery) {
     // Do not launch discovery for the RTL_433devices already discovered (unless we have overrideDiscovery) or that are not unique by their MAC Address (Ibeacon, GAEN and Microsoft Cdp)
     if (overrideDiscovery || !isDiscovered(pdevice)) {
       size_t numRows = sizeof(parameters) / sizeof(parameters[0]);
+      size_t uniqueIdLen = strlen(pdevice->uniqueId);
       for (int i = 0; i < numRows; i++) {
         char deviceKeyParameter[25];
-        memcpy(deviceKeyParameter, &pdevice->uniqueId[strlen(pdevice->uniqueId) - strlen(parameters[i][0])], strlen(parameters[i][0]));
-        deviceKeyParameter[strlen(parameters[i][0])] = '\0';
+        size_t paramLen = strlen(parameters[i][0]);
+        if (uniqueIdLen < paramLen || paramLen >= sizeof(deviceKeyParameter)) {
+          continue;
+        }
+        memcpy(deviceKeyParameter, &pdevice->uniqueId[uniqueIdLen - paramLen], paramLen);
+        deviceKeyParameter[paramLen] = '\0';
         THEENGS_LOG_TRACE(F("deviceKeyParameter: %s" CR), deviceKeyParameter);
 
         if (strcmp(deviceKeyParameter, parameters[i][0]) == 0) {
           // Remove the key from the unique id to extract the device id
           String idWoKey = pdevice->uniqueId;
-          idWoKey.remove(idWoKey.length() - (strlen(parameters[i][0]) + 1));
+          if (idWoKey.length() > paramLen) {
+            idWoKey.remove(idWoKey.length() - (paramLen + 1));
+          }
           DISCOVERY_TRACE_LOG(F("idWoKey %s" CR), idWoKey.c_str());
           String value_template = "";
           value_template = "{{ value_json." + String(parameters[i][0]) + " | is_defined }}";

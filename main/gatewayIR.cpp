@@ -133,14 +133,16 @@ void IRtoX() {
     IRdata["raw"] = rawCode;
 // if needed we directly resend the raw code
 #  ifdef RawDirectForward
-    uint16_t rawsend[results.rawlen];
-    for (uint16_t i = 1; i < results.rawlen; i++) {
-      if (i % 100 == 0)
-        yield(); // Preemptive yield every 100th entry to feed the WDT.
-      rawsend[i] = results.rawbuf[i];
+    if (results.rawlen > 1) {
+      uint16_t rawsend[results.rawlen - 1];
+      for (uint16_t i = 1; i < results.rawlen; i++) {
+        if (i % 100 == 0)
+          yield(); // Preemptive yield every 100th entry to feed the WDT.
+        rawsend[i - 1] = results.rawbuf[i];
+      }
+      irsend.sendRaw(rawsend, results.rawlen - 1, RawFrequency);
+      THEENGS_LOG_TRACE(F("raw redirected" CR));
     }
-    irsend.sendRaw(rawsend, results.rawlen, RawFrequency);
-    THEENGS_LOG_TRACE(F("raw redirected" CR));
 #  endif
     irrecv.resume(); // Receive the next value
     uint64_t MQTTvalue = IRdata["value"].as<uint64_t>();
@@ -193,7 +195,7 @@ void XtoIR(const char* topicOri, JsonObject& IRdata) {
           }
         }
 #    ifdef IR_GC
-        if (strcmp(protocol_name, "GC") == 0) { // sending GC data from https://irdb.globalcache.com
+        if (protocol_name && strcmp(protocol_name, "GC") == 0) { // sending GC data from https://irdb.globalcache.com
           THEENGS_LOG_TRACE(F("GC" CR));
           //buffer allocation from char datacallback
           uint16_t GC[count + 1];
@@ -214,7 +216,7 @@ void XtoIR(const char* topicOri, JsonObject& IRdata) {
         }
 #    endif
 #    ifdef IR_RAW
-        if (strcmp(protocol_name, "Raw") == 0) { // sending Raw data
+        if (protocol_name && strcmp(protocol_name, "Raw") == 0) { // sending Raw data
           THEENGS_LOG_TRACE(F("Raw" CR));
           //buffer allocation from char datacallback
           uint16_t Raw[count + 1];
@@ -239,7 +241,7 @@ void XtoIR(const char* topicOri, JsonObject& IRdata) {
         signalSent = sendIdentifiedProtocol(protocol_name, data, hex, valueBITS, valueRPT);
       } else {
         THEENGS_LOG_TRACE(F("Using NEC protocol" CR));
-        THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
+        THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name ? protocol_name : "NEC");
         if (valueBITS == 0)
           valueBITS = NEC_BITS;
         irsend.sendNEC(data, valueBITS, valueRPT);
@@ -1086,7 +1088,7 @@ bool sendIdentifiedProtocol(const char* protocol_name, uint64_t data, const char
   }
 #  endif
 #  ifdef IR_ZEPEAL
-  if (strcmp(protocol_name, "EPEAL") == 0) {
+  if (strcmp(protocol_name, "ZEPEAL") == 0) {
     THEENGS_LOG_NOTICE(F("Sending IR signal with %s" CR), protocol_name);
     if (valueRPT == repeatIRwNumber)
       valueRPT = std::max(valueRPT, kZepealMinRepeat);
