@@ -109,27 +109,6 @@ String authFailResponse = "Authentication Failed";
 bool webUISecure = WEBUI_AUTH;
 boolean displayMetric = DISPLAY_METRIC;
 
-static void ensureLogBuffer() {
-  if (!log_buffer) {
-    log_buffer = (char*)calloc(LOG_BUFFER_SIZE, 1);
-    log_buffer_pointer = 0;
-  }
-  log_buffer_last_access = millis();
-}
-
-static void freeLogBufferIfIdle() {
-  if (log_buffer && (millis() - log_buffer_last_access > LOG_BUFFER_IDLE_TIMEOUT)) {
-    free(log_buffer);
-    log_buffer = nullptr;
-    log_buffer_pointer = 0;
-    if (line) {
-      free(line);
-      line = nullptr;
-      lineIndex = 0;
-    }
-  }
-}
-
 /*********************************************************************************************\
  * ESP32 AutoMutex
 \*********************************************************************************************/
@@ -159,11 +138,13 @@ public:
   ~TasAutoMutex();
   void give();
   void take();
+  bool isTaken() const { return this->taken; }
   static void init(SemaphoreHandle_t* ptr);
 };
 //////////////////////////////////////////
 
 TasAutoMutex::TasAutoMutex(SemaphoreHandle_t* mutex, const char* name, int maxWait, bool take) {
+  this->taken = false;
   if (mutex) {
     if (!(*mutex)) {
       TasAutoMutex::init(mutex);
@@ -171,11 +152,8 @@ TasAutoMutex::TasAutoMutex(SemaphoreHandle_t* mutex, const char* name, int maxWa
     this->mutex = *mutex;
     this->maxWait = maxWait;
     this->name = name;
-    if (take) {
+    if (take && this->mutex) {
       this->taken = xSemaphoreTakeRecursive(this->mutex, this->maxWait);
-      //      if (!this->taken){
-      //        Serial.printf("\r\nMutexfail %s\r\n", this->name);
-      //      }
     }
   } else {
     this->mutex = (SemaphoreHandle_t) nullptr;
@@ -192,10 +170,12 @@ TasAutoMutex::~TasAutoMutex() {
 }
 
 void TasAutoMutex::init(SemaphoreHandle_t* ptr) {
-  SemaphoreHandle_t mutex = xSemaphoreCreateRecursiveMutex();
-  (*ptr) = mutex;
-  // needed, else for ESP8266 as we will initialis more than once in logging
-  //  (*ptr) = (void *) 1;
+  static portMUX_TYPE mutex_init_mux = portMUX_INITIALIZER_UNLOCKED;
+  portENTER_CRITICAL(&mutex_init_mux);
+  if (!(*ptr)) {
+    *ptr = xSemaphoreCreateRecursiveMutex();
+  }
+  portEXIT_CRITICAL(&mutex_init_mux);
 }
 
 void TasAutoMutex::give() {
@@ -214,6 +194,35 @@ void TasAutoMutex::take() {
       //      if (!this->taken){
       //        Serial.printf("\r\nMutexfail %s\r\n", this->name);
       //      }
+    }
+  }
+}
+
+static void ensureLogBuffer() {
+  TasAutoMutex mutex((SemaphoreHandle_t*)&log_buffer_mutex);
+  if (!mutex.isTaken()) {
+    return;
+  }
+  if (!log_buffer) {
+    log_buffer = (char*)calloc(LOG_BUFFER_SIZE, 1);
+    log_buffer_pointer = 0;
+  }
+  log_buffer_last_access = millis();
+}
+
+static void freeLogBufferIfIdle() {
+  TasAutoMutex mutex((SemaphoreHandle_t*)&log_buffer_mutex);
+  if (!mutex.isTaken()) {
+    return;
+  }
+  if (log_buffer && (millis() - log_buffer_last_access > LOG_BUFFER_IDLE_TIMEOUT)) {
+    free(log_buffer);
+    log_buffer = nullptr;
+    log_buffer_pointer = 0;
+    if (line) {
+      free(line);
+      line = nullptr;
+      lineIndex = 0;
     }
   }
 }
@@ -297,9 +306,15 @@ void AddLogData(uint32_t loglevel, const char* log_data, const char* log_data_pa
   // this takes the mutex, and will be release when the class is destroyed -
   // i.e. when the functon leaves  You CAN call mutex.give() to leave early.
   TasAutoMutex mutex((SemaphoreHandle_t*)&log_buffer_mutex);
+  if (!mutex.isTaken()) {
+    return;
+  }
 #  endif // ESP32
 
   char empty[2] = {0};
+  if (!log_data) {
+    log_data = empty;
+  }
   if (!log_data_payload) {
     log_data_payload = empty;
   }
@@ -318,8 +333,13 @@ void AddLogData(uint32_t loglevel, const char* log_data, const char* log_data_pa
   uint32_t log_data_len = strlen(log_data) + strlen(log_data_payload) + strlen(log_data_retained);
   char too_long[TOPSZ];
   if (log_data_len > MAX_LOGSZ) {
-    snprintf_P(too_long, sizeof(too_long) - 20, PSTR("%s%s"), log_data, log_data_payload); // 20 = strlen("... 123456 truncated")
-    snprintf_P(too_long, sizeof(too_long), PSTR("%s... %d truncated"), too_long, log_data_len);
+    int prefix_len = snprintf_P(too_long, sizeof(too_long) - 20, PSTR("%s%s"), log_data, log_data_payload); // 20 = strlen("... 123456 truncated")
+    if (prefix_len < 0) {
+      prefix_len = 0;
+    } else if (static_cast<size_t>(prefix_len) >= sizeof(too_long) - 20) {
+      prefix_len = sizeof(too_long) - 21;
+    }
+    snprintf_P(too_long + prefix_len, sizeof(too_long) - prefix_len, PSTR("... %d truncated"), log_data_len);
     log_data = too_long;
     log_data_payload = empty;
     log_data_retained = empty;
@@ -329,17 +349,23 @@ void AddLogData(uint32_t loglevel, const char* log_data, const char* log_data_pa
   if (!log_buffer_pointer) {
     log_buffer_pointer++; // Index 0 is not allowed as it is the end of char string
   }
-  while (log_buffer_pointer == log_buffer[0] || // If log already holds the next index, remove it
-         strlen(log_buffer) + strlen(log_data) + strlen(log_data_payload) + strlen(log_data_retained) + 4 > LOG_BUFFER_SIZE) // 4 = log_buffer_pointer + '\1' + '\0'
+  while (log_buffer[0] != '\0' &&
+         (log_buffer_pointer == static_cast<uint8_t>(log_buffer[0]) || // If log already holds the next index, remove it
+          strlen(log_buffer) + strlen(log_data) + strlen(log_data_payload) + strlen(log_data_retained) + 4 > LOG_BUFFER_SIZE)) // 4 = log_buffer_pointer + '\1' + '\0'
   {
     char* it = log_buffer;
     it++; // Skip log_buffer_pointer
     it += strchrspn(it, '\1'); // Skip log line
-    it++; // Skip delimiting "\1"
+    if (*it == '\1') {
+      it++; // Skip delimiting "\1"
+    }
     memmove(log_buffer, it, LOG_BUFFER_SIZE - (it - log_buffer)); // Move buffer forward to remove oldest log line
   }
-  snprintf_P(log_buffer, LOG_BUFFER_SIZE, PSTR("%s%c%c%s%s%s%s\1"),
-             log_buffer, log_buffer_pointer++, '0' + loglevel, "", log_data, log_data_payload, log_data_retained);
+  size_t cur_len = strlen(log_buffer);
+  if (cur_len < LOG_BUFFER_SIZE) {
+    snprintf_P(log_buffer + cur_len, LOG_BUFFER_SIZE - cur_len, PSTR("%c%c%s%s%s%s\1"),
+               log_buffer_pointer++, '0' + loglevel, "", log_data, log_data_payload, log_data_retained);
+  }
   log_buffer_pointer &= 0xFF;
   if (!log_buffer_pointer) {
     log_buffer_pointer++; // Index 0 is not allowed as it is the end of char string
@@ -347,9 +373,18 @@ void AddLogData(uint32_t loglevel, const char* log_data, const char* log_data_pa
 }
 
 bool GetLog(uint32_t req_loglevel, uint32_t* index_p, char** entry_pp, size_t* len_p) {
-  if (!log_buffer) {
+#  ifdef ESP32
+  // this takes the mutex, and will be release when the class is destroyed -
+  // i.e. when the functon leaves  You CAN call mutex.give() to leave early.
+  TasAutoMutex mutex((SemaphoreHandle_t*)&log_buffer_mutex);
+  if (!mutex.isTaken()) {
     return false;
-  } // Leave now if there is no buffer available
+  }
+#  endif // ESP32
+
+  if (!log_buffer || log_buffer[0] == '\0') {
+    return false;
+  } // Leave now if there is no buffer available or buffer is empty
   if (uptime() < 3) {
     return false;
   } // Allow time to setup correct log level
@@ -359,33 +394,32 @@ bool GetLog(uint32_t req_loglevel, uint32_t* index_p, char** entry_pp, size_t* l
     return false;
   }
 
-#  ifdef ESP32
-  // this takes the mutex, and will be release when the class is destroyed -
-  // i.e. when the functon leaves  You CAN call mutex.give() to leave early.
-  TasAutoMutex mutex((SemaphoreHandle_t*)&log_buffer_mutex);
-#  endif // ESP32
-
   if (!index) { // Dump all
-    index = log_buffer[0];
+    index = static_cast<uint8_t>(log_buffer[0]);
   }
 
   do {
     size_t len = 0;
     uint32_t loglevel = 0;
     char* entry_p = log_buffer;
-    do {
-      uint32_t cur_idx = *entry_p;
+    while (entry_p < log_buffer + LOG_BUFFER_SIZE && *entry_p != '\0') {
+      uint32_t cur_idx = static_cast<uint8_t>(*entry_p);
       entry_p++;
+      if (entry_p >= log_buffer + LOG_BUFFER_SIZE || *entry_p == '\0') {
+        break;
+      }
       size_t tmp = strchrspn(entry_p, '\1');
-      tmp++; // Skip terminating '\1'
+      if (entry_p + tmp < log_buffer + LOG_BUFFER_SIZE && entry_p[tmp] == '\1') {
+        tmp++; // Skip terminating '\1'
+      }
       if (cur_idx == index) { // Found the requested entry
-        loglevel = *entry_p - '0';
+        loglevel = (*entry_p >= '0') ? static_cast<uint32_t>(*entry_p - '0') : 0;
         entry_p++; // Skip loglevel
-        len = tmp - 1;
+        len = (tmp > 0) ? (tmp - 1) : 0;
         break;
       }
       entry_p += tmp;
-    } while (entry_p < log_buffer + LOG_BUFFER_SIZE && *entry_p != '\0');
+    }
     index++;
     if (index > 255) {
       index = 1;
@@ -404,15 +438,18 @@ bool GetLog(uint32_t req_loglevel, uint32_t* index_p, char** entry_pp, size_t* l
 }
 
 bool NeedLogRefresh(uint32_t req_loglevel, uint32_t index) {
-  if (!log_buffer) {
-    return false;
-  } // Leave now if there is no buffer available
-
 #  ifdef ESP32
   // this takes the mutex, and will be release when the class is destroyed -
   // i.e. when the functon leaves  You CAN call mutex.give() to leave early.
   TasAutoMutex mutex((SemaphoreHandle_t*)&log_buffer_mutex);
+  if (!mutex.isTaken()) {
+    return false;
+  }
 #  endif // ESP32
+
+  if (!log_buffer) {
+    return false;
+  } // Leave now if there is no buffer available
 
   // Skip initial buffer fill
   if (strlen(log_buffer) < LOG_BUFFER_SIZE / 2) {
@@ -481,7 +518,7 @@ static void beginChunkedResponse() {
 
 static void sendHeaderChunk(const char* title) {
   char buffer[768];
-  snprintf(buffer, sizeof(buffer), header_html, title);
+  snprintf(buffer, sizeof(buffer), header_html, HtmlEscape(title ? title : "").c_str());
   server.sendContent(buffer);
 }
 
@@ -638,37 +675,37 @@ void handleWI() {
       int n = WiFi.scanNetworks();
 
       WEBUI_TRACE_LOG(F("handleWI scan: found %d" CR), n);
-      if (0 == n) {
+      if (n <= 0) {
         // WSContentSend_P(PSTR(D_NO_NETWORKS_FOUND));
         // limitScannedNetworks = false; // in order to show D_SCAN_FOR_WIFI_NETWORKS
       } else {
         //sort networks
         int indices[n];
-        for (uint32_t i = 0; i < n; i++) {
+        for (int i = 0; i < n; i++) {
           indices[i] = i;
         }
 
         // RSSI SORT
-        for (uint32_t i = 0; i < n; i++) {
-          for (uint32_t j = i + 1; j < n; j++) {
+        for (int i = 0; i < n; i++) {
+          for (int j = i + 1; j < n; j++) {
             if (WiFi.RSSI(indices[j]) > WiFi.RSSI(indices[i])) {
               std::swap(indices[i], indices[j]);
             }
           }
         }
 
-        uint32_t networksToShow = n;
+        int networksToShow = n;
         if ((limitScannedNetworks) && (networksToShow > MAX_WIFI_NETWORKS_TO_SHOW)) {
           networksToShow = MAX_WIFI_NETWORKS_TO_SHOW;
         }
 
-        for (uint32_t i = 0; i < n; i++) {
+        for (int i = 0; i < n; i++) {
           if (-1 == indices[i]) {
             continue;
           }
           String cssid = WiFi.SSID(indices[i]);
           uint32_t cschn = WiFi.channel(indices[i]);
-          for (uint32_t j = i + 1; j < n; j++) {
+          for (int j = i + 1; j < n; j++) {
             if ((cssid == WiFi.SSID(indices[j])) && (cschn == WiFi.channel(indices[j]))) {
               WEBUI_TRACE_LOG(F("handleWI scan: duplicate %s" CR), WiFi.SSID(indices[j]).c_str());
               indices[j] = -1; // set dup aps to index -1
@@ -677,7 +714,7 @@ void handleWI() {
         }
 
         //display networks in page
-        for (uint32_t i = 0; i < networksToShow; i++) {
+        for (int i = 0; i < networksToShow; i++) {
           if (-1 == indices[i]) {
             continue;
           } // skip dups
@@ -702,11 +739,11 @@ void handleWI() {
       server.sendContent(wifi_script);
       server.sendContent(script);
       server.sendContent(style);
-      sendBodyChunk(config_wifi_body, jsonChar, gateway_name, WiFiScan.c_str(), WiFi.SSID().c_str());
+      sendBodyChunk(config_wifi_body, jsonChar, HtmlEscape(gateway_name).c_str(), WiFiScan.c_str(), HtmlEscape(WiFi.SSID()).c_str());
       sendFooterChunk();
       return;
 
-    } else if (server.hasArg("save")) {
+    } else if (server.method() == HTTP_POST && server.hasArg("save")) {
       StaticJsonDocument<JSON_MSG_BUFFER> WEBtoSYSBuffer;
       JsonObject WEBtoSYS = WEBtoSYSBuffer.to<JsonObject>();
       bool update = false;
@@ -750,7 +787,7 @@ void handleWI() {
   server.sendContent(wifi_script);
   server.sendContent(script);
   server.sendContent(style);
-  sendBodyChunk(config_wifi_body, jsonChar, gateway_name, WiFiScan.c_str(), WiFi.SSID().c_str());
+  sendBodyChunk(config_wifi_body, jsonChar, HtmlEscape(gateway_name).c_str(), WiFiScan.c_str(), HtmlEscape(WiFi.SSID()).c_str());
   sendFooterChunk();
 }
 
@@ -774,7 +811,7 @@ void handleMQ() {
     for (uint8_t i = 0; i < server.args(); i++) {
       WEBUI_TRACE_LOG(F("handleMQ Arg: %d, %s=%s" CR), i, server.argName(i).c_str(), server.arg(i).c_str());
     }
-    if (server.hasArg("save")) {
+    if (server.method() == HTTP_POST && server.hasArg("save")) {
       StaticJsonDocument<JSON_MSG_BUFFER> WEBtoSYSBuffer;
       JsonObject WEBtoSYS = WEBtoSYSBuffer.to<JsonObject>();
       bool update = false;
@@ -877,17 +914,25 @@ void handleMQ() {
   server.sendContent(script);
   server.sendContent(style);
   // mqtt server (mh), mqtt port (ml), mqtt username (mu), mqtt password (mp), secure connection (sc), server certificate (msc), mqtt topic (mt), discovery prefix (dp) (last one only #ifdef ZmqttDiscovery)
+  String safeGateway = HtmlEscape(gateway_name);
+  String safeMqttTopic = HtmlEscape(mqtt_topic);
+#  ifdef ZmqttDiscovery
+  String safeDiscoveryPrefix = HtmlEscape(discovery_prefix);
+#  endif
 #  if MQTT_BROKER_MODE
 #    ifdef ZmqttDiscovery
-  sendBodyChunk(config_mqtt_body, jsonChar, gateway_name, "", "1883", "", "", gateway_name, mqtt_topic, discovery_prefix);
+  sendBodyChunk(config_mqtt_body, jsonChar, safeGateway.c_str(), "", "1883", "", "", safeGateway.c_str(), safeMqttTopic.c_str(), safeDiscoveryPrefix.c_str());
 #    else
-  sendBodyChunk(config_mqtt_body, jsonChar, gateway_name, "", "1883", "", "", gateway_name, mqtt_topic);
+  sendBodyChunk(config_mqtt_body, jsonChar, safeGateway.c_str(), "", "1883", "", "", safeGateway.c_str(), safeMqttTopic.c_str());
 #    endif
 #  else
+  String safeMqttServer = HtmlEscape(cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_server);
+  String safeMqttPort = HtmlEscape(cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_port);
+  String safeMqttUser = HtmlEscape(cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_user);
 #    ifdef ZmqttDiscovery
-  sendBodyChunk(config_mqtt_body, jsonChar, gateway_name, cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_server, cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_port, cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_user, (cnt_parameters_array[CNT_DEFAULT_INDEX].isConnectionSecure ? "checked" : ""), gateway_name, mqtt_topic, discovery_prefix);
+  sendBodyChunk(config_mqtt_body, jsonChar, safeGateway.c_str(), safeMqttServer.c_str(), safeMqttPort.c_str(), safeMqttUser.c_str(), (cnt_parameters_array[CNT_DEFAULT_INDEX].isConnectionSecure ? "checked" : ""), safeGateway.c_str(), safeMqttTopic.c_str(), safeDiscoveryPrefix.c_str());
 #    else
-  sendBodyChunk(config_mqtt_body, jsonChar, gateway_name, cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_server, cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_port, cnt_parameters_array[CNT_DEFAULT_INDEX].mqtt_user, (cnt_parameters_array[CNT_DEFAULT_INDEX].isConnectionSecure ? "checked" : ""), gateway_name, mqtt_topic);
+  sendBodyChunk(config_mqtt_body, jsonChar, safeGateway.c_str(), safeMqttServer.c_str(), safeMqttPort.c_str(), safeMqttUser.c_str(), (cnt_parameters_array[CNT_DEFAULT_INDEX].isConnectionSecure ? "checked" : ""), safeGateway.c_str(), safeMqttTopic.c_str());
 #    endif
 #  endif
   sendFooterChunk();
@@ -1163,14 +1208,14 @@ void handleBL() {
   sendBodyChunk(config_ble_body_presence,
                 (BTConfig.presenceEnable ? "checked" : ""),
                 (BTConfig.presenceUseBeaconUuid ? "checked" : ""),
-                BTConfig.presenceTopic.c_str(),
+                HtmlEscape(BTConfig.presenceTopic).c_str(),
                 BTConfig.presenceAwayTimer,
                 BTConfig.movingTimer);
 
   // External decoder settings
   sendBodyChunk(config_ble_body_decoder,
                 (BTConfig.extDecoderEnable ? "checked" : ""),
-                BTConfig.extDecoderTopic.c_str(),
+                HtmlEscape(BTConfig.extDecoderTopic).c_str(),
                 BTConfig.intervalConnect);
 
 #    if BLEDecryptor
@@ -1188,7 +1233,7 @@ void handleBL() {
   }
 
   sendBodyChunk(config_ble_body_encrypt,
-                ble_aes, aeskeysstring.c_str());
+                ble_aes, HtmlEscape(aeskeysstring.c_str()).c_str());
 #    endif
 
   // Save button + footer
@@ -1620,7 +1665,12 @@ void handleIN() {
     informationDisplay.replace(",\"", "}1");
     informationDisplay.replace("\":", "}2");
     informationDisplay.replace("{\"", "");
+    informationDisplay.replace("\\", "\\\\");
     informationDisplay.replace("\"", "\\\"");
+    informationDisplay.replace("<", "\\x3c");
+    informationDisplay.replace(">", "\\x3e");
+    informationDisplay.replace("\r", "");
+    informationDisplay.replace("\n", "\\n");
 
     // WEBUI_TRACE_LOG(F("[WebUI] informationDisplay after %s" CR), informationDisplay.c_str());
 
@@ -1706,7 +1756,7 @@ void handleUP() {
   server.sendContent(script);
   server.sendContent(style);
   String systemUrl = RELEASE_LINK + latestVersion + "/" + ENV_NAME + "-firmware.bin";
-  sendBodyChunk(upgrade_body, jsonChar, gateway_name, systemUrl.c_str());
+  sendBodyChunk(upgrade_body, jsonChar, HtmlEscape(gateway_name).c_str(), HtmlEscape(systemUrl).c_str());
   sendFooterChunk();
 }
 #  endif
@@ -1752,25 +1802,33 @@ void handleCS() {
 
     uint32_t index = server.arg("c2").toInt();
 
-    String message = String(log_buffer_pointer) + "}1" + String(reset_web_log_flag) + "}1";
-    if (!reset_web_log_flag) {
-      index = 0;
-      reset_web_log_flag = true;
-    }
+    String message;
+    {
+      TasAutoMutex mutex((SemaphoreHandle_t*)&log_buffer_mutex);
+      if (!mutex.isTaken()) {
+        server.send(503, "text/plain", "Log buffer busy");
+        return;
+      }
+      message = String(log_buffer_pointer) + "}1" + String(reset_web_log_flag) + "}1";
+      if (!reset_web_log_flag) {
+        index = 0;
+        reset_web_log_flag = true;
+      }
 
-    bool cflg = (index);
-    char* line;
-    size_t len;
-    while (GetLog(1, &index, &line, &len)) {
-      if (cflg) {
-        message += "\n";
+      bool cflg = (index);
+      char* line;
+      size_t len;
+      while (GetLog(1, &index, &line, &len)) {
+        if (cflg) {
+          message += "\n";
+        }
+        for (size_t x = 0; x + 1 < len; x++) {
+          message += line[x];
+        }
+        cflg = true;
       }
-      for (int x = 0; x < len - 1; x++) {
-        message += line[x];
-      }
-      cflg = true;
+      message += "}1";
     }
-    message += "}1";
     server.send(200, "text/plain", message);
   } else {
     char jsonChar[100];
@@ -1842,7 +1900,8 @@ void WebUISetup() {
   server.on("/cn", handleCN); // Configuration
   server.on("/wi", HTTP_GET, handleWI); // Scan for WiFi networks (GET link)
   server.on("/wi", HTTP_POST, handleWI); // Configure Wifi (save form, POST)
-  server.on("/mq", HTTP_POST, handleMQ); // Configure MQTT
+  server.on("/mq", HTTP_GET, handleMQ); // Configure MQTT (form)
+  server.on("/mq", HTTP_POST, handleMQ); // Configure MQTT (save form, POST)
 #  ifndef ESPWifiManualSetup
   server.on("/cg", handleCG); // Configure gateway
 #  endif
@@ -1883,16 +1942,17 @@ void WebUILoop() {
 
   if (uptime() >= nextWebUIMessage && uxQueueMessagesWaiting(webUIQueue)) {
     webUIQueueMessage* message = nullptr;
-    xQueueReceive(webUIQueue, &message, portMAX_DELAY);
+    if (xQueueReceive(webUIQueue, &message, pdMS_TO_TICKS(10)) == pdTRUE && message) {
 #  if defined(ZdisplaySSD1306)
-    newSSD1306Message = true;
+      newSSD1306Message = true;
 #  endif
 
-    if (currentWebUIMessage) {
-      free(currentWebUIMessage);
+      if (currentWebUIMessage) {
+        free(currentWebUIMessage);
+      }
+      currentWebUIMessage = message;
+      nextWebUIMessage = uptime() + DISPLAY_WEBUI_INTERVAL;
     }
-    currentWebUIMessage = message;
-    nextWebUIMessage = uptime() + DISPLAY_WEBUI_INTERVAL;
   }
 }
 
@@ -2089,19 +2149,21 @@ void webUIPubPrint(const char* topicori, JsonObject& data) {
       strlcpy(message->line3, "", WEBUI_TEXT_WIDTH);
       strlcpy(message->line4, "", WEBUI_TEXT_WIDTH);
       char* topic = strdup(topicori);
-      strlcpy(message->title, strtok(topic, "/"), WEBUI_TEXT_WIDTH);
-      free(topic);
+      if (topic) {
+        char* tok = strtok(topic, "/");
+        strlcpy(message->title, tok ? tok : "", WEBUI_TEXT_WIDTH);
+        free(topic);
+      } else {
+        strlcpy(message->title, "", WEBUI_TEXT_WIDTH);
+      }
 
       //  WEBUI_TRACE_LOG(F("[ webUIPubPrint ] switch %s " CR), message->title);
       switch (webUIHash(message->title)) {
         case webUIHash("SYStoMQTT"): {
           // Line 1
 
-          if (data["version"]) {
-            strlcpy(message->line1, data["version"], WEBUI_TEXT_WIDTH);
-          } else {
-            strlcpy(message->line1, "", WEBUI_TEXT_WIDTH);
-          }
+          const char* version = data["version"] | "";
+          strlcpy(message->line1, version, WEBUI_TEXT_WIDTH);
 
           // Line 2
 
@@ -2134,12 +2196,13 @@ void webUIPubPrint(const char* topicori, JsonObject& data) {
 
 #  ifdef ZgatewayRTL_433
         case webUIHash("RTL_433toMQTT"): {
-          if (data["model"] && strncmp(data["model"], "status", 6)) { // Does not contain "status"
+          const char* model = data["model"] | "";
+          if (model[0] && strncmp(model, "status", 6) != 0) { // Does not contain "status"
             // {"model":"Acurite-Tower","id":2043,"channel":"B","battery_ok":1,"temperature_C":5.3,"humidity":81,"mic":"CHECKSUM","protocol":"Acurite 592TXR Temp/Humidity, 5n1 Weather Station, 6045 Lightning, 3N1, Atlas","rssi":-81,"duration":121060}
 
             // Line 1
 
-            strlcpy(message->line1, data["model"], WEBUI_TEXT_WIDTH);
+            strlcpy(message->line1, model, WEBUI_TEXT_WIDTH);
 
             // Line 2
 
@@ -2281,133 +2344,119 @@ void webUIPubPrint(const char* topicori, JsonObject& data) {
             String line4 = "";
 
             // Properties
-            String properties[6] = {"", "", "", "", "", ""};
+            constexpr int kMaxProperties = 6;
+            String properties[kMaxProperties] = {"", "", "", "", "", ""};
             int property = -1;
+            auto addProperty = [&](const String& val, int advance = 1) {
+              property += advance;
+              if (property >= 0 && property < kMaxProperties) {
+                properties[property] = val;
+              }
+            };
 
             if (data["type"] == "THB" || data["type"] == "THBX" || data["type"] == "PLANT" || data["type"] == "AIR" || data["type"] == "BATT" || data["type"] == "ACEL" || (data["type"] == "UNIQ" && data["model_id"] == "SDLS")) {
               if (data.containsKey("tempc")) {
-                property++;
                 if (displayMetric) {
                   float temperature = data["tempc"];
-                  properties[property] = "temp: " + doubleToString(temperature, 3, 1) + "°C ";
+                  addProperty("temp: " + doubleToString(temperature, 3, 1) + "°C ");
                 } else {
                   float temperature = data["tempf"];
-                  properties[property] = "temp: " + doubleToString(temperature, 3, 1) + "°F ";
+                  addProperty("temp: " + doubleToString(temperature, 3, 1) + "°F ");
                 }
               }
 
               if (data.containsKey("tempc2_dp")) {
-                property++;
                 if (displayMetric) {
                   float temperature = data["tempc2_dp"];
-                  properties[property] = "dewp: " + doubleToString(temperature, 3, 1) + "°C ";
+                  addProperty("dewp: " + doubleToString(temperature, 3, 1) + "°C ");
                 } else {
                   float temperature = data["tempf2_dp"];
-                  properties[property] = "dewp: " + doubleToString(temperature, 3, 1) + "°F ";
+                  addProperty("dewp: " + doubleToString(temperature, 3, 1) + "°F ");
                 }
               }
 
               if (data.containsKey("extprobe") && data["extprobe"]) {
-                property++;
-                properties[property] = " ext. probe";
+                addProperty(" ext. probe");
               }
 
               if (data.containsKey("hum")) {
-                property++;
                 float humidity = data["hum"];
-
-                properties[property] = "hum: " + doubleToString(humidity, 3, 1) + "% ";
+                addProperty("hum: " + doubleToString(humidity, 3, 1) + "% ");
               }
 
               if (data.containsKey("pm25")) {
-                property++;
                 int pm25int = data["pm25"];
                 String pm25 = intToString(pm25int);
                 if ((data.containsKey("pm10"))) {
-                  properties[property] = "PM 2.5: " + pm25 + " ";
-
+                  addProperty("PM 2.5: " + pm25 + " ");
                 } else {
-                  properties[property] = "pm2.5: " + pm25 + "μg/m³ ";
+                  addProperty("pm2.5: " + pm25 + "μg/m³ ");
                 }
               }
 
               if (data.containsKey("pm10")) {
-                property++;
                 int pm10int = data["pm10"];
                 String pm10 = intToString(pm10int);
                 if ((data.containsKey("pm25"))) {
-                  properties[property] = "/ 10: " + pm10 + "μg/m³ ";
-
+                  addProperty("/ 10: " + pm10 + "μg/m³ ");
                 } else {
-                  properties[property] = "pm10: " + pm10 + "μg/m³ ";
+                  addProperty("pm10: " + pm10 + "μg/m³ ");
                 }
               }
 
               if (data.containsKey("for")) {
-                property++;
                 int formint = data["for"];
-                properties[property] = "CH₂O: " + intToString(formint) + "mg/m³ ";
+                addProperty("CH₂O: " + intToString(formint) + "mg/m³ ");
               }
 
               if (data.containsKey("co2")) {
-                property++;
                 int co2int = data["co2"];
-                properties[property] = "co2: " + intToString(co2int) + "ppm ";
+                addProperty("co2: " + intToString(co2int) + "ppm ");
               }
 
               if (data.containsKey("moi")) {
-                property++;
                 int moiint = data["moi"];
-                properties[property] = "moi: " + intToString(moiint) + "% ";
+                addProperty("moi: " + intToString(moiint) + "% ");
               }
 
               if (data.containsKey("lux")) {
-                property++;
                 int luxint = data["lux"];
-                properties[property] = "lux: " + intToString(luxint) + "lx ";
+                addProperty("lux: " + intToString(luxint) + "lx ");
               }
 
               if (data.containsKey("fer")) {
-                property++;
                 int ferint = data["fer"];
-                properties[property] = "fer: " + intToString(ferint) + "µS/cm ";
+                addProperty("fer: " + intToString(ferint) + "µS/cm ");
               }
 
               if (data.containsKey("pres")) {
-                property++;
                 int presint = data["pres"];
-                properties[property] = "pres: " + intToString(presint) + "hPa ";
+                addProperty("pres: " + intToString(presint) + "hPa ");
               }
 
               if (data.containsKey("batt")) {
-                property++;
                 int battery = data["batt"];
-                properties[property] = "batt: " + intToString(battery) + "% ";
+                addProperty("batt: " + intToString(battery) + "% ");
               }
 
               if (data.containsKey("shake")) {
-                property++;
                 int shakeint = data["shake"];
-                properties[property] = "shake: " + intToString(shakeint) + " ";
+                addProperty("shake: " + intToString(shakeint) + " ");
               }
 
               if (data.containsKey("volt")) {
-                property++;
                 float voltf = data["volt"];
-                properties[property] = "volt: " + doubleToString(voltf, 3, 1) + "V ";
+                addProperty("volt: " + doubleToString(voltf, 3, 1) + "V ");
               }
 
               if (data.containsKey("wake")) {
-                property++;
                 String wakestr = data["wake"];
-                properties[property] = "wake: " + wakestr + " ";
+                addProperty("wake: " + wakestr + " ");
               }
 
               if (data.containsKey("gravity")) {
-                property++;
-                property++;
                 float gravityf = data["gravity"];
-                properties[property] = "SG: " + doubleToString(gravityf, 5, 3) + " ";
+                addProperty("SG: " + doubleToString(gravityf, 5, 3) + " ", 2);
               }
 
             } else if (data["type"] == "BBQ") {
@@ -2435,88 +2484,81 @@ void webUIPubPrint(const char* topicori, JsonObject& data) {
                   }
                 }
 
-                if (data.containsKey(tempcstr)) {
-                  float temperature = data[tempcstr];
-                  properties[i - 1] = "tp" + (String)i + ": " + doubleToString(temperature, 3, 1);
-                  if (displayMetric) {
-                    properties[i - 1] += "°C ";
+                if (i - 1 >= 0 && i - 1 < kMaxProperties) {
+                  if (data.containsKey(tempcstr)) {
+                    float temperature = data[tempcstr];
+                    properties[i - 1] = "tp" + (String)i + ": " + doubleToString(temperature, 3, 1);
+                    if (displayMetric) {
+                      properties[i - 1] += "°C ";
+                    } else {
+                      properties[i - 1] += "°F ";
+                    }
                   } else {
-                    properties[i - 1] += "°F ";
+                    properties[i - 1] = "tp" + (String)i + ": " + "off ";
                   }
-                } else {
-                  properties[i - 1] = "tp" + (String)i + ": " + "off ";
                 }
               }
             } else if (data["type"] == "BODY") {
               if (data.containsKey("steps")) {
-                property++;
                 int stepsint = data["steps"];
-                properties[property] = "steps: " + intToString(stepsint) + " ";
+                addProperty("steps: " + intToString(stepsint) + " ");
                 // next line
                 property++;
               }
 
               if (data.containsKey("act_bpm")) {
-                property++;
                 int actbpmint = data["act_bpm"];
-                properties[property] = "activity bpm: " + intToString(actbpmint) + " ";
+                addProperty("activity bpm: " + intToString(actbpmint) + " ");
               }
 
               if (data.containsKey("bpm")) {
-                property++;
                 int bpmint = data["bpm"];
-                properties[property] = "bpm: " + intToString(bpmint) + " ";
+                addProperty("bpm: " + intToString(bpmint) + " ");
               }
             } else if (data["type"] == "SCALE") {
               if (data.containsKey("weighing_mode")) {
-                property++;
                 String mode = data["weighing_mode"];
-                properties[property] = mode + " ";
+                addProperty(mode + " ");
                 // next line
                 property++;
               }
 
               if (data.containsKey("weight")) {
-                property++;
                 float weightf = data["weight"];
                 if (data.containsKey("unit")) {
                   String unit = data["unit"];
-                  properties[property] = "weight: " + doubleToString(weightf, 3, 1) + unit + " ";
+                  addProperty("weight: " + doubleToString(weightf, 3, 1) + unit + " ");
                 } else {
-                  properties[property] = "weight: " + doubleToString(weightf, 3, 1);
+                  addProperty("weight: " + doubleToString(weightf, 3, 1));
                 }
                 // next line
                 property++;
               }
 
               if (data.containsKey("impedance")) {
-                property++;
                 int impint = data["impedance"];
-                properties[property] = "impedance: " + intToString(impint) + "ohm ";
+                addProperty("impedance: " + intToString(impint) + "ohm ");
               }
             } else if (data["type"] == "UNIQ") {
               if (data["model_id"] == "M1017" || data["model_id"] == "HOBOMX2001") {
                 if (data.containsKey("lvl_cm")) {
-                  property++;
                   if (displayMetric) {
                     float lvlf = data["lvl_cm"];
-                    properties[property] = "level: " + doubleToString(lvlf, 3, 1) + "cm ";
+                    addProperty("level: " + doubleToString(lvlf, 3, 1) + "cm ");
                   } else {
                     float lvlf = data["lvl_in"];
-                    properties[property] = "level: " + doubleToString(lvlf, 3, 1) + "\" ";
+                    addProperty("level: " + doubleToString(lvlf, 3, 1) + "\" ");
                   }
                 }
 
                 if (data.containsKey("quality")) {
-                  property++;
                   int qualint = data["quality"];
-                  properties[property] = "qy: " + intToString(qualint) + " ";
+                  addProperty("qy: " + intToString(qualint) + " ");
                 }
 
                 if (data.containsKey("batt")) {
-                  property++;
                   int battery = data["batt"];
-                  properties[property] = "batt: " + intToString(battery) + "% ";
+                  addProperty("batt: " + intToString(battery) + "% ");
                 }
               }
             }
@@ -2528,13 +2570,20 @@ void webUIPubPrint(const char* topicori, JsonObject& data) {
             if (!(line2 == "" && line3 == "" && line4 == "")) {
               // Titel
               char* topic = strdup(topicori);
-              String heading = strtok(topic, "/");
+              String heading = "";
+              if (topic) {
+                char* tok = strtok(topic, "/");
+                if (tok) {
+                  heading = tok;
+                }
+                free(topic);
+              }
               String line0 = heading + "           " + data["id"].as<String>().substring(9, 17);
               line0.toCharArray(message->title, WEBUI_TEXT_WIDTH);
-              free(topic);
 
               // Line 1
-              strlcpy(message->line1, data["model"], WEBUI_TEXT_WIDTH);
+              const char* model = data["model"] | "";
+              strlcpy(message->line1, model, WEBUI_TEXT_WIDTH);
 
               line2.toCharArray(message->line2, WEBUI_TEXT_WIDTH);
               line3.toCharArray(message->line3, WEBUI_TEXT_WIDTH);
@@ -2692,18 +2741,21 @@ void SerialWeb::begin() {
 Dummy virtual functions carried over from Serial
 */
 int SerialWeb::available(void) {
+  return 0;
 }
 
 /*
 Dummy virtual functions carried over from Serial
 */
 int SerialWeb::peek(void) {
+  return -1;
 }
 
 /*
 Dummy virtual functions carried over from Serial
 */
 int SerialWeb::read(void) {
+  return -1;
 }
 
 /*
@@ -2722,7 +2774,8 @@ size_t SerialWeb::write(const uint8_t* buffer, size_t size) {
 }
 
 void addLog(const uint8_t* buffer, size_t size) {
-  if (!log_buffer) {
+  TasAutoMutex mutex((SemaphoreHandle_t*)&log_buffer_mutex);
+  if (!mutex.isTaken() || !log_buffer) {
     return; // Skip logging when console buffer is not allocated
   }
   if (!line) {
@@ -2730,8 +2783,8 @@ void addLog(const uint8_t* buffer, size_t size) {
     if (!line) return;
     lineIndex = 0;
   }
-  for (int i = 0; i < size; i++) {
-    if (char(buffer[i]) == 10 | lineIndex >= ROW_LENGTH - 2) {
+  for (size_t i = 0; i < size; i++) {
+    if (char(buffer[i]) == 10 || lineIndex >= ROW_LENGTH - 2) {
       if (char(buffer[i]) != 10) {
         line[lineIndex++] = char(buffer[i]);
       }

@@ -158,6 +158,9 @@ void blufi_dh_negotiate_data_handler(uint8_t* data, int len, uint8_t** output_da
 }
 
 int blufi_aes_encrypt(uint8_t iv8, uint8_t* crypt_data, int crypt_len) {
+  if (blufi_sec == NULL || crypt_data == NULL || crypt_len < 0) {
+    return -1;
+  }
   int ret;
   size_t iv_offset = 0;
   uint8_t iv0[16];
@@ -174,6 +177,9 @@ int blufi_aes_encrypt(uint8_t iv8, uint8_t* crypt_data, int crypt_len) {
 }
 
 int blufi_aes_decrypt(uint8_t iv8, uint8_t* crypt_data, int crypt_len) {
+  if (blufi_sec == NULL || crypt_data == NULL || crypt_len < 0) {
+    return -1;
+  }
   int ret;
   size_t iv_offset = 0;
   uint8_t iv0[16];

@@ -39,7 +39,25 @@
 #  ifdef ESP32_ETHERNET
 #    include <ETH.h>
 #  endif
+#  include <cerrno>
+#  include <climits>
+#  include <cstdlib>
+
 #  include "config_mqttDiscovery.h"
+
+static bool parseIntSafe(const char* str, int& out) {
+  if (!str || !str[0]) {
+    return false;
+  }
+  char* endptr = nullptr;
+  errno = 0;
+  long val = strtol(str, &endptr, 10);
+  if (errno == ERANGE || endptr == str || *endptr != '\0' || val < INT_MIN || val > INT_MAX) {
+    return false;
+  }
+  out = static_cast<int>(val);
+  return true;
+}
 
 extern bool ethConnected;
 extern JsonArray modules;
@@ -289,10 +307,7 @@ void announceGatewayTrigger(const char* triggerTopic,
   // The MQTT topic subscribed to receive trigger events.
   if (triggerTopic && triggerTopic[0]) {
     char state_topic[mqtt_topic_max_size];
-
-    strcpy(state_topic, mqtt_topic);
-    strcat(state_topic, gateway_name);
-    strcat(state_topic, triggerTopic);
+    snprintf(state_topic, sizeof(state_topic), "%s%s%s", mqtt_topic, gateway_name, triggerTopic);
 
     /**
      * "info_topic" is not a standard field, for the message is required the filed "topic", but this filed is reserved and it is used to know where to publish the topic.
@@ -452,6 +467,14 @@ void createDiscovery(const char* sensor_type,
                      const char* device_name, const char* device_manufacturer, const char* device_model, const char* device_id, bool retainCmd,
                      const char* state_class, const char* state_off, const char* state_on, const char* enum_options,
                      const char* command_template, bool diagnostic_entity) {
+  if (!sensor_type || !sensor_type[0]) {
+    THEENGS_LOG_ERROR(F("createDiscovery: sensor_type is null or empty" CR));
+    return;
+  }
+
+  const bool isCoverBlind = (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && state_class && strcmp(state_class, "blind") == 0);
+  const bool isCoverCurtain = (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && state_class && strcmp(state_class, "curtain") == 0);
+
   // Heap-allocate the two JsonDocuments: createDiscovery sits at the bottom of
   // a deep call chain (loop → launchBTDiscovery → <device>Discovery →
   // createDiscoveryFromList(9-col, VLA) → createDiscoveryFromList(13-col) →
@@ -472,15 +495,13 @@ void createDiscovery(const char* sensor_type,
     // If not an entity belonging to the gateway we put wild card for the location and gateway name
     // allowing to have the entity detected by several gateways and a consistent discovery topic among the gateways
     if (gateway_entity) {
-      strcpy(state_topic, mqtt_topic);
-      strcat(state_topic, gateway_name);
+      snprintf(state_topic, sizeof(state_topic), "%s%s%s", mqtt_topic, gateway_name, st_topic);
     } else {
-      strcpy(state_topic, "+/+");
+      snprintf(state_topic, sizeof(state_topic), "+/+%s", st_topic);
     }
-    strcat(state_topic, st_topic);
-    if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "blind") == 0) {
+    if (isCoverBlind) {
       sensor["tilt_status_t"] = state_topic; // tilt_status_topic for blind
-    } else if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "curtain") == 0) {
+    } else if (isCoverCurtain) {
       sensor["pos_t"] = state_topic; // position_topic for curtain
     } else {
       sensor["stat_t"] = state_topic;
@@ -489,9 +510,7 @@ void createDiscovery(const char* sensor_type,
 
   if (availability_topic && availability_topic[0] && gateway_entity) {
     char avty_topic[mqtt_topic_max_size];
-    strcpy(avty_topic, mqtt_topic);
-    strcat(avty_topic, gateway_name);
-    strcat(avty_topic, availability_topic);
+    snprintf(avty_topic, sizeof(avty_topic), "%s%s%s", mqtt_topic, gateway_name, availability_topic);
     sensor["avty_t"] = avty_topic;
   }
 
@@ -522,9 +541,9 @@ void createDiscovery(const char* sensor_type,
   if (retainCmd)
     sensor["retain"] = retainCmd; // Retain command
   if (value_template && value_template[0]) {
-    if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "blind") == 0) {
+    if (isCoverBlind) {
       sensor["tilt_status_tpl"] = value_template; // tilt_status_template for blind
-    } else if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "curtain") == 0) {
+    } else if (isCoverCurtain) {
       sensor["pos_tpl"] = value_template; // position_template for curtain
     } else {
       sensor["val_tpl"] = value_template; //HA Auto discovery
@@ -537,12 +556,16 @@ void createDiscovery(const char* sensor_type,
       sensor["cmd_tpl"] = payload_on; // payload_on for a switch
     } else if (strcmp(sensor_type, HASS_TYPE_UPDATE) == 0) {
       sensor["pl_inst"] = payload_on; // payload_install for update
-    } else if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "blind") == 0) {
-      int value = std::stoi(payload_on);
-      sensor["tilt_opnd_val"] = value; // tilt_open_value for blind
-    } else if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "curtain") == 0) {
-      int value = std::stoi(payload_on);
-      sensor["pos_open"] = value; // open value for curtain
+    } else if (isCoverBlind) {
+      int value = 0;
+      if (parseIntSafe(payload_on, value)) {
+        sensor["tilt_opnd_val"] = value; // tilt_open_value for blind
+      }
+    } else if (isCoverCurtain) {
+      int value = 0;
+      if (parseIntSafe(payload_on, value)) {
+        sensor["pos_open"] = value; // open value for curtain
+      }
     } else {
       if (strcmp(payload_on, "True") == 0 || strcmp(payload_on, "true") == 0) {
         sensor["pl_on"] = true;
@@ -552,11 +575,13 @@ void createDiscovery(const char* sensor_type,
     }
   }
   if (payload_off && payload_off[0]) {
-    if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "blind") == 0) {
+    if (isCoverBlind) {
       sensor["pl_cls"] = payload_off; // payload_close for cover
-    } else if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "curtain") == 0) {
-      int value = std::stoi(payload_off);
-      sensor["pos_clsd"] = value; // closed value for curtain
+    } else if (isCoverCurtain) {
+      int value = 0;
+      if (parseIntSafe(payload_off, value)) {
+        sensor["pos_clsd"] = value; // closed value for curtain
+      }
     } else {
       if (strcmp(payload_off, "False") == 0 || strcmp(payload_off, "false") == 0) {
         sensor["pl_off"] = false;
@@ -566,9 +591,9 @@ void createDiscovery(const char* sensor_type,
     }
   }
   if (command_template && command_template[0]) {
-    if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "blind") == 0) {
+    if (isCoverBlind) {
       sensor["tilt_cmd_tpl"] = command_template; //command_template
-    } else if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "curtain") == 0) {
+    } else if (isCoverCurtain) {
       sensor["set_pos_tpl"] = command_template; //command_template
     } else {
       sensor["cmd_tpl"] = command_template; //command_template
@@ -578,9 +603,9 @@ void createDiscovery(const char* sensor_type,
     sensor["src_type"] = "bluetooth_le"; // source_type - payload_install for update
   if (off_delay != 0)
     sensor["off_dly"] = off_delay; // off_delay
-  if (payload_available[0])
+  if (payload_available && payload_available[0])
     sensor["pl_avail"] = payload_available; // payload_on
-  if (payload_not_available[0])
+  if (payload_not_available && payload_not_available[0])
     sensor["pl_not_avail"] = payload_not_available; //payload_off
   if (enum_options == nullptr && state_class && state_class[0])
     sensor["stat_cla"] = state_class; //add the state class on the sensors ( https://developers.home-assistant.io/docs/core/entity/sensor/#available-state-classes ) - omitted for enum sensors (mutually exclusive with `options`)
@@ -596,14 +621,12 @@ void createDiscovery(const char* sensor_type,
     } else {
       sensor["stat_off"] = state_off;
     }
-  if (cmd_topic[0]) {
+  if (cmd_topic && cmd_topic[0]) {
     char command_topic[mqtt_topic_max_size];
-    strcpy(command_topic, mqtt_topic);
-    strcat(command_topic, gateway_name);
-    strcat(command_topic, cmd_topic);
-    if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "blind") == 0) {
+    snprintf(command_topic, sizeof(command_topic), "%s%s%s", mqtt_topic, gateway_name, cmd_topic);
+    if (isCoverBlind) {
       sensor["tilt_cmd_t"] = command_topic; // tilt_command_topic for cover
-    } else if (strcmp(sensor_type, HASS_TYPE_COVER) == 0 && strcmp(state_class, "curtain") == 0) {
+    } else if (isCoverCurtain) {
       sensor["set_pos_t"] = command_topic; // position_command_topic for curtain
     } else {
       sensor["cmd_t"] = command_topic; //command_topic
@@ -645,7 +668,7 @@ void createDiscovery(const char* sensor_type,
     identifiers.add(String(getMacAddress()));
   } else {
     //The Connections
-    if (device_id[0]) {
+    if (device_id && device_id[0]) {
       JsonArray connections = device.createNestedArray("cns");
       JsonArray connection_mac = connections.createNestedArray();
       connection_mac.add("mac");
@@ -655,17 +678,17 @@ void createDiscovery(const char* sensor_type,
       identifiers.add(device_id);
     }
 
-    if (device_manufacturer[0]) {
+    if (device_manufacturer && device_manufacturer[0]) {
       device["mf"] = device_manufacturer;
     }
 
-    if (device_model[0]) {
+    if (device_model && device_model[0]) {
       device["mdl"] = device_model;
     }
 
     // generate unique device name by adding the second half of the device_id only if device_name and device_id are different and we don't want to use the BLE name
-    if (device_name[0]) {
-      if (strcmp(device_id, device_name) != 0 && device_id[0] && !ForceDeviceName) {
+    if (device_name && device_name[0]) {
+      if (device_id && strcmp(device_id, device_name) != 0 && device_id[0] && !ForceDeviceName && strlen(device_id) > 6) {
         device["name"] = device_name + String("-") + String(device_id + 6);
       } else {
         device["name"] = device_name;
@@ -997,7 +1020,7 @@ void pubMqttDiscovery() {
       {HASS_TYPE_SENSOR, "NRG: volt", "volt", HASS_CLASS_VOLTAGE, jsonVolt, "", "", HASS_UNIT_VOLT, stateClassMeasurement, nullptr, nullptr, nullptr, nullptr},
       {HASS_TYPE_SENSOR, "NRG: current", "current", HASS_CLASS_CURRENT, jsonCurrent, "", "", HASS_UNIT_AMP, stateClassMeasurement, nullptr, nullptr, nullptr, nullptr},
       {HASS_TYPE_SENSOR, "NRG: power", "power", HASS_CLASS_POWER, jsonPower, "", "", HASS_UNIT_WATT, stateClassMeasurement, nullptr, nullptr, nullptr, nullptr},
-      {HASS_TYPE_BINARY_SENSOR, "NRG: inUse", "inUse", HASS_CLASS_POWER, jsonInuseRN8209, "on", "off", "", stateClassMeasurement, nullptr, nullptr, nullptr, nullptr}};
+      {HASS_TYPE_BINARY_SENSOR, "NRG: inUse", "inUse", HASS_CLASS_POWER, jsonInuseRN8209, "on", "off", "", stateClassNone, nullptr, nullptr, nullptr, nullptr}};
 
   THEENGS_LOG_TRACE(F("RN8209Discovery" CR));
   createDiscoveryFromList(nullptr, RN8209sensor, 4, nullptr, nullptr, nullptr,
