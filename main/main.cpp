@@ -279,7 +279,7 @@ void setupCommonRF();
 void sleep();
 bool checkForUpdates();
 String stateMeasures();
-String stateRFMeasures();
+String stateRFMeasures(bool returnOutput = false);
 int getMin();
 void XtoRFset(const char* topicOri, JsonObject& RFdata);
 void MQTTHttpsFWUpdate(const char* topicOri, JsonObject& HttpsFwUpdateData);
@@ -3154,10 +3154,6 @@ void receivingDATA(const char* topicOri, const char* datacallback) {
 #endif
 
   if (!jsondata.isNull()) { // json object ok -> json decoding
-    // log the received json
-    String buffer = "";
-    serializeJson(jsondata, buffer);
-    //THEENGS_LOG_NOTICE(F("[ MQTT->OMG ]: %s" CR), buffer.c_str());
 
 #ifdef ZgatewayPilight // ZgatewayPilight is only defined with json publishing due to its numerous parameters
     extern void XtoPilight(const char* topicOri, JsonObject& RFdata);

@@ -50,9 +50,9 @@ extern int currentReceiver;
 bool pilightRawEnabled = 0;
 #  endif
 
-void disableCurrentReceiver();
 void initCC1101();
 void enableActiveReceiver();
+void beginRFTx(float txFrequency, bool reinit, bool setTxPower, int txPower);
 
 void pilightCallback(const String& protocol, const String& message, int status,
                      size_t repeats, const String& deviceID) {
@@ -220,12 +220,7 @@ void XtoPilight(const char* topicOri, JsonObject& Pilightdata) {
     const char* raw = Pilightdata["raw"];
     float txFrequency = Pilightdata["frequency"] | iRFConfig.getFrequency();
     bool success = false;
-    disableCurrentReceiver();
-    initCC1101();
-#  ifdef ZradioCC1101 // set Receive off and Transmitt on
-    ELECHOUSE_cc1101.SetTx(txFrequency);
-    THEENGS_LOG_NOTICE(F("Transmit frequency: %F" CR), txFrequency);
-#  endif
+    beginRFTx(txFrequency, true, false, 0);
     pinMode(RF_EMITTER_GPIO, OUTPUT);
     if (raw) {
       uint16_t codes[MAXPULSESTREAMLENGTH];

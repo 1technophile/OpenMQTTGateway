@@ -38,8 +38,8 @@ extern void initCC1101();
 
 #  include <RCSwitch.h> // library for controling Radio frequency switch
 
-void disableCurrentReceiver();
 void enableActiveReceiver();
+void beginRFTx(float txFrequency, bool reinit, bool setTxPower, int txPower);
 
 RCSwitch mySwitch = RCSwitch();
 
@@ -253,9 +253,7 @@ void RFtoX() {
  */
 void XtoRF(const char* topicOri, const char* datacallback) {
 #    ifdef ZradioCC1101 // set Receive off and Transmitt on
-  disableCurrentReceiver();
-  ELECHOUSE_cc1101.SetTx(iRFConfig.getFrequency());
-  THEENGS_LOG_NOTICE(F("[RF] Transmit frequency: %F" CR), iRFConfig.getFrequency());
+  beginRFTx(iRFConfig.getFrequency(), false, false, 0);
 #    endif
   mySwitch.disableReceive();
   mySwitch.enableTransmit(RF_EMITTER_GPIO);
@@ -344,15 +342,12 @@ void XtoRF(const char* topicOri, JsonObject& RFdata) {
       int valueBITS = RFdata["length"] | 24;
       int valueRPT = RFdata["repeat"] | RF_EMITTER_REPEAT;
       THEENGS_LOG_NOTICE(F("[RF] Protocol:%d, Pulse Lgth: %d, Bits nb: %d" CR), valuePRT, valuePLSL, valueBITS);
-      disableCurrentReceiver();
 #    ifdef ZradioCC1101
-      initCC1101();
       int txPower = RFdata["txpower"] | RF_CC1101_TXPOWER;
-      ELECHOUSE_cc1101.setPA((int)txPower);
-      THEENGS_LOG_NOTICE(F("[RF] CC1101 TX Power: %d" CR), txPower);
       float txFrequency = RFdata["frequency"] | iRFConfig.getFrequency();
-      ELECHOUSE_cc1101.SetTx(txFrequency);
-      THEENGS_LOG_NOTICE(F("[RF] Transmit frequency: %F" CR), txFrequency);
+      beginRFTx(txFrequency, true, true, txPower);
+#    else
+      beginRFTx(0.0f, false, false, 0);
 #    endif
       mySwitch.enableTransmit(RF_EMITTER_GPIO);
       mySwitch.setRepeatTransmit(valueRPT);

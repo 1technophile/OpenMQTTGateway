@@ -34,9 +34,9 @@
 #    include <ELECHOUSE_CC1101_SRC_DRV.h>
 #  endif
 
-void disableCurrentReceiver();
 void enableActiveReceiver();
 void initCC1101();
+void beginRFTx(float txFrequency, bool reinit, bool setTxPower, int txPower);
 void setupSomfy();
 
 void setupSomfy() {
@@ -59,11 +59,7 @@ void XtoSomfy(const char* topicOri, JsonObject& jsonData) {
   if (cmpToMainTopic(topicOri, subjectMQTTtoSomfy)) {
     THEENGS_LOG_TRACE(F("MQTTtoSomfy json data analysis" CR));
     float txFrequency = jsonData["frequency"] | iRFConfig.getFrequency();
-#    ifdef ZradioCC1101 // set Receive off and Transmitt on
-    disableCurrentReceiver();
-    ELECHOUSE_cc1101.SetTx(txFrequency);
-    THEENGS_LOG_NOTICE(F("Transmit frequency: %F" CR), txFrequency);
-#    endif
+    beginRFTx(txFrequency, false, false, 0);
 
     const int remoteIndex = jsonData["remote"];
     if (remoteIndex >= SOMFY_REMOTE_NUM) {
