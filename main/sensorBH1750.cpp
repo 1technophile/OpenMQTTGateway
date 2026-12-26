@@ -49,7 +49,7 @@ static unsigned long timebh1750 = 0;
 static int BH1750_i2c_addr = BH1750_I2C_ADDR;
 
 void setupZsensorBH1750() {
-  THEENGS_LOG_NOTICE(F("Setup BH1750 on adress: %H" CR), BH1750_i2c_addr);
+  THEENGS_LOG_NOTICE(F("Setup BH1750 on adress: 0x%X" CR), BH1750_i2c_addr);
   Wire.begin();
   Wire.beginTransmission(BH1750_i2c_addr);
   Wire.write(0x10); // Set resolution to 1 Lux
@@ -58,7 +58,7 @@ void setupZsensorBH1750() {
 }
 
 void MeasureLightIntensity() {
-  if (millis() > (timebh1750 + TimeBetweenReadingBH1750)) { //retrieving value of Lux, FtCd and Wattsm2 from BH1750
+  if ((unsigned long)(millis() - timebh1750) >= TimeBetweenReadingBH1750) { //retrieving value of Lux, FtCd and Wattsm2 from BH1750
     THEENGS_LOG_TRACE(F("Creating BH1750 buffer" CR));
     StaticJsonDocument<JSON_MSG_BUFFER> BH1750dataBuffer;
     JsonObject BH1750data = BH1750dataBuffer.to<JsonObject>();
@@ -68,9 +68,9 @@ void MeasureLightIntensity() {
     static float persistedll;
     static float persistedlf;
     static float persistedlw;
-    unsigned int Lux;
-    float ftcd;
-    float Wattsm2;
+    unsigned int Lux = 0;
+    float ftcd = 0;
+    float Wattsm2 = 0;
 
     // Check if reads failed and exit early (to try again).
     Wire.requestFrom(BH1750_i2c_addr, 2);
@@ -106,12 +106,14 @@ void MeasureLightIntensity() {
       } else {
         THEENGS_LOG_TRACE(F("Same wattsm2 don't send it" CR));
       }
-      BH1750data["origin"] = subjectBH1750toMQTT;
-      enqueueJsonObject(BH1750data);
+      if (BH1750data.size() > 0) {
+        BH1750data["origin"] = subjectBH1750toMQTT;
+        enqueueJsonObject(BH1750data);
+      }
+      persistedll = Lux;
+      persistedlf = ftcd;
+      persistedlw = Wattsm2;
     }
-    persistedll = Lux;
-    persistedlf = ftcd;
-    persistedlw = Wattsm2;
   }
 }
 

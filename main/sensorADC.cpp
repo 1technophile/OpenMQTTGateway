@@ -60,45 +60,41 @@ void MeasureADC() {
       }
       val = sum_val / NumberOfReadingsADC;
     }
-    if (isnan(val)) {
-      THEENGS_LOG_ERROR(F("Failed to read from ADC !" CR));
-    } else {
-      if (val >= persistedadc + ThresholdReadingADC || val <= persistedadc - ThresholdReadingADC || (MinTimeInSecBetweenPublishingADC > 0 && millis() - timeadcpub > (MinTimeInSecBetweenPublishingADC * 1000UL))) {
-        timeadcpub = millis();
-        THEENGS_LOG_TRACE(F("Creating ADC buffer" CR));
-        StaticJsonDocument<JSON_MSG_BUFFER> ADCdataBuffer;
-        JsonObject ADCdata = ADCdataBuffer.to<JsonObject>();
-        ADCdata["adc"] = (int)val;
-        if (NumberOfReadingsADC > 1) {
-          ADCdata["adc_reads"] = NumberOfReadingsADC;
-        }
+    if (val >= persistedadc + ThresholdReadingADC || val <= persistedadc - ThresholdReadingADC || (MinTimeInSecBetweenPublishingADC > 0 && millis() - timeadcpub > (MinTimeInSecBetweenPublishingADC * 1000UL))) {
+      timeadcpub = millis();
+      THEENGS_LOG_TRACE(F("Creating ADC buffer" CR));
+      StaticJsonDocument<JSON_MSG_BUFFER> ADCdataBuffer;
+      JsonObject ADCdata = ADCdataBuffer.to<JsonObject>();
+      ADCdata["adc"] = (int)val;
+      if (NumberOfReadingsADC > 1) {
+        ADCdata["adc_reads"] = NumberOfReadingsADC;
+      }
 #  if defined(ADC_DIVIDER)
-        float volt = 0;
+      float volt = 0;
 #    if defined(ESP32)
-        // Convert the analog reading (which goes from 0 - 4095) to a voltage (0 - 3.3V):
-        volt = val * (3.3 / 4096.0);
+      // Convert the analog reading (which goes from 0 - 4095) to a voltage (0 - 3.3V):
+      volt = val * (3.3 / 4096.0);
 #    elif defined(ESP8266)
-        // Convert the analog reading (which goes from 0 - 1024) to a voltage (0 - 3.3V):
-        volt = val * (3.3 / 1024.0);
+      // Convert the analog reading (which goes from 0 - 1024) to a voltage (0 - 3.3V):
+      volt = val * (3.3 / 1024.0);
 #    else
-        // Asume 5V and 10bits ADC
-        volt = val * (5.0 / 1024.0);
+      // Asume 5V and 10bits ADC
+      volt = val * (5.0 / 1024.0);
 #    endif
-        volt *= ADC_DIVIDER;
-        // let's give 2 decimal point
-        int v = (volt * 100);
-        volt = (float)v / 100.0;
-        ADCdata["volt"] = (float)volt;
+      volt *= ADC_DIVIDER;
+      // let's give 2 decimal point
+      int v = (volt * 100);
+      volt = (float)v / 100.0;
+      ADCdata["volt"] = (float)volt;
 #  endif
 #  if defined(ADC_CALIBRATED_SCALE_FACTOR) // calibration: scale factor = ref-Vcal-mV / sum-of-cal-readings @see https://skillbank.co.uk/arduino/calibrate.htm
-        float voltage = sum_val * ADC_CALIBRATED_SCALE_FACTOR; // convert to voltage in millivolts
-        ADCdata["adc_sum"] = (int)sum_val;
-        ADCdata["mvolt_scaled"] = (int)voltage; // real scaled/calibrated value in mV
+      float voltage = sum_val * ADC_CALIBRATED_SCALE_FACTOR; // convert to voltage in millivolts
+      ADCdata["adc_sum"] = (int)sum_val;
+      ADCdata["mvolt_scaled"] = (int)voltage; // real scaled/calibrated value in mV
 #  endif
-        ADCdata["origin"] = ADCTOPIC;
-        enqueueJsonObject(ADCdata);
-        persistedadc = val;
-      }
+      ADCdata["origin"] = ADCTOPIC;
+      enqueueJsonObject(ADCdata);
+      persistedadc = val;
     }
   }
 }

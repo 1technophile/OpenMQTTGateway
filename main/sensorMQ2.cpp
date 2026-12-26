@@ -61,7 +61,7 @@ void setupZsensorMQ2() {
 }
 
 void MeasureGasMQ2() {
-  if (millis() > (timemq2 + TimeBetweenReadingmq2)) {
+  if ((unsigned long)(millis() - timemq2) >= TimeBetweenReadingmq2) {
     timemq2 = millis();
 
     THEENGS_LOG_TRACE(F("Creating MQ2 buffer" CR));

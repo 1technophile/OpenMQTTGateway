@@ -74,9 +74,9 @@ void rn8209_loop(void* mode) {
       }
     }
     unsigned long now = millis();
-    if ((now > (PublishingTimerRN8209 + TimeBetweenPublishingRN8209) ||
+    if (((unsigned long)(now - PublishingTimerRN8209) > TimeBetweenPublishingRN8209 ||
          !PublishingTimerRN8209 ||
-         (abs(current - previousCurrent) > MinCurrentThreshold) || (abs(voltage - previousVoltage) > MinVoltageThreshold)) &&
+         (fabs(current - previousCurrent) > MinCurrentThreshold) || (fabs(voltage - previousVoltage) > MinVoltageThreshold)) &&
         !ProcessLock) {
       StaticJsonDocument<JSON_MSG_BUFFER> RN8209dataBuffer;
       JsonObject RN8209data = RN8209dataBuffer.to<JsonObject>();
@@ -100,7 +100,7 @@ void rn8209_loop(void* mode) {
         RN8209data["power"] = TheengsUtils::round2(power);
       }
       PublishingTimerRN8209 = now;
-      if (RN8209data) {
+      if (RN8209data.size() > 0) {
         RN8209data["origin"] = subjectRN8209toMQTT;
         enqueueJsonObject(RN8209data, QueueSemaphoreTimeOutTask);
       }

@@ -60,9 +60,8 @@ void MeasureGPIOKeyCode() {
       char hex[3];
 
       InputStateGPIOKeyCode = reading;
-      sprintf(hex, "%02x", InputStateGPIOKeyCode);
-      hex[2] = 0;
-      THEENGS_LOG_NOTICE(F("GPIOKeyCode %H" CR), hex);
+      snprintf(hex, sizeof(hex), "%02x", InputStateGPIOKeyCode);
+      THEENGS_LOG_NOTICE(F("GPIOKeyCode %s" CR), hex);
       pub(subjectGPIOKeyCodetoMQTT, hex);
       lastLatchStateGPIOKeyCode = latch;
     }

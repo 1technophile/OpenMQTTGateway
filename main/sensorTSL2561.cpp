@@ -59,19 +59,18 @@ void displaySensorDetails(void) {
   tsl.getSensor(&sensor);
   THEENGS_LOG_TRACE(F("------------------------------------" CR));
   THEENGS_LOG_TRACE(("Sensor: %s" CR), sensor.name);
-  THEENGS_LOG_TRACE(("Driver Ver: %s" CR), sensor.version);
-  THEENGS_LOG_TRACE(("Unique ID: %s" CR), sensor.sensor_id);
-  THEENGS_LOG_TRACE(("Max Value: %s lux" CR), sensor.max_value);
-  THEENGS_LOG_TRACE(("Min Value: %s lux" CR), sensor.min_value);
-  THEENGS_LOG_TRACE(("Resolution: %s lux" CR), sensor.resolution);
+  THEENGS_LOG_TRACE(("Driver Ver: %d" CR), sensor.version);
+  THEENGS_LOG_TRACE(("Unique ID: %d" CR), sensor.sensor_id);
+  THEENGS_LOG_TRACE(("Max Value: %F lux" CR), sensor.max_value);
+  THEENGS_LOG_TRACE(("Min Value: %F lux" CR), sensor.min_value);
+  THEENGS_LOG_TRACE(("Resolution: %F lux" CR), sensor.resolution);
   THEENGS_LOG_TRACE(F("------------------------------------" CR));
   delay(500);
 }
 
 void setupZsensorTSL2561() {
-  THEENGS_LOG_NOTICE(F("Setup TSL2561 on adress: %H" CR), TSL2561_ADDR_FLOAT);
+  THEENGS_LOG_NOTICE(F("Setup TSL2561 on adress: 0x%X" CR), TSL2561_ADDR_FLOAT);
   Wire.begin();
-  Wire.beginTransmission(TSL2561_ADDR_FLOAT);
 
   if (!tsl.begin()) {
     THEENGS_LOG_ERROR(F("No TSL2561 detected" CR));
@@ -91,7 +90,7 @@ void setupZsensorTSL2561() {
 }
 
 void MeasureLightIntensityTSL2561() {
-  if (millis() > (timetsl2561 + TimeBetweenReadingtsl2561)) {
+  if ((unsigned long)(millis() - timetsl2561) >= TimeBetweenReadingtsl2561) {
     static uint32_t persisted_lux;
     timetsl2561 = millis();
 
@@ -101,7 +100,7 @@ void MeasureLightIntensityTSL2561() {
 
     sensors_event_t event;
     tsl.getEvent(&event);
-    if (event.light)
+    if (!isnan(event.light) && event.light > 0)
     // if event.light == 0 the sensor is clipping, do not send
     {
       if (persisted_lux != event.light || tsl2561_always) {

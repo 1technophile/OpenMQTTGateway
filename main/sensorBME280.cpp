@@ -126,7 +126,7 @@ void setupZsensorBME280() {
 }
 
 void MeasureTempHumAndPressure() {
-  if (millis() > (timebme280 + TimeBetweenReadingbme280)) {
+  if ((unsigned long)(millis() - timebme280) >= TimeBetweenReadingbme280) {
     timebme280 = millis();
     static float persisted_bme_tempc;
     static float persisted_bme_tempf;
@@ -191,16 +191,18 @@ void MeasureTempHumAndPressure() {
       } else {
         THEENGS_LOG_TRACE(F("Same Altitude Feet don't send it" CR));
       }
-      BME280data["origin"] = BMETOPIC;
-      enqueueJsonObject(BME280data);
-    }
+      if (BME280data.size() > 0) {
+        BME280data["origin"] = BMETOPIC;
+        enqueueJsonObject(BME280data);
+      }
 
-    persisted_bme_tempc = BmeTempC;
-    persisted_bme_tempf = BmeTempF;
-    persisted_bme_hum = BmeHum;
-    persisted_bme_pa = BmePa;
-    persisted_bme_altim = BmeAltiM;
-    persisted_bme_altift = BmeAltiFt;
+      persisted_bme_tempc = BmeTempC;
+      persisted_bme_tempf = BmeTempF;
+      persisted_bme_hum = BmeHum;
+      persisted_bme_pa = BmePa;
+      persisted_bme_altim = BmeAltiM;
+      persisted_bme_altift = BmeAltiFt;
+    }
   }
 }
 

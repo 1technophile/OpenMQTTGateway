@@ -43,10 +43,11 @@ unsigned long timedht = 0;
 
 void setupDHT() {
   THEENGS_LOG_NOTICE(F("Reading DHT on pin: %d" CR), DHT_RECEIVER_GPIO);
+  dht.begin();
 }
 
 void MeasureTempAndHum() {
-  if (millis() > (timedht + TimeBetweenReadingDHT)) { //retrieving value of temperature and humidity of the box from DHT every xUL
+  if ((unsigned long)(millis() - timedht) >= TimeBetweenReadingDHT) { //retrieving value of temperature and humidity of the box from DHT every xUL
     timedht = millis();
     static float persistedh;
     static float persistedt;
@@ -71,11 +72,13 @@ void MeasureTempAndHum() {
       } else {
         THEENGS_LOG_TRACE(F("Same temp don't send it" CR));
       }
-      DHTdata["origin"] = DHTTOPIC;
-      enqueueJsonObject(DHTdata);
+      if (DHTdata.size() > 0) {
+        DHTdata["origin"] = DHTTOPIC;
+        enqueueJsonObject(DHTdata);
+      }
+      persistedh = h;
+      persistedt = t;
     }
-    persistedh = h;
-    persistedt = t;
   }
 }
 #endif

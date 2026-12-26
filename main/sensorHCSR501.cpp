@@ -42,7 +42,15 @@ void setupHCSR501() {
 }
 
 void MeasureHCSR501() {
-  if (millis() > TimeBeforeStartHCSR501) { //let time to init the PIR sensor
+  static bool started = false;
+  if (!started) {
+    if (millis() > TimeBeforeStartHCSR501) { //let time to init the PIR sensor
+      started = true;
+    } else {
+      return;
+    }
+  }
+  {
     StaticJsonDocument<JSON_MSG_BUFFER> HCSR501dataBuffer;
     JsonObject HCSR501data = HCSR501dataBuffer.to<JsonObject>();
     static int pirState = LOW;

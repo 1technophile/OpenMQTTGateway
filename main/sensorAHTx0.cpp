@@ -68,7 +68,7 @@ void setupZsensorAHTx0() {
 }
 
 void MeasureAHTTempHum() {
-  if (millis() > (timeAHTx0 + TimeBetweenReadingAHTx0)) {
+  if ((unsigned long)(millis() - timeAHTx0) >= TimeBetweenReadingAHTx0) {
     THEENGS_LOG_TRACE(F("Read AHTx0 Sensor" CR));
 
     timeAHTx0 = millis();
@@ -104,11 +104,13 @@ void MeasureAHTTempHum() {
       } else {
         THEENGS_LOG_NOTICE(F("Same Humidity. Don't send it" CR));
       }
-      AHTx0data["origin"] = AHTTOPIC;
-      enqueueJsonObject(AHTx0data);
+      if (AHTx0data.size() > 0) {
+        AHTx0data["origin"] = AHTTOPIC;
+        enqueueJsonObject(AHTx0data);
+      }
+      persisted_aht_tempc = ahtTempC.temperature;
+      persisted_aht_hum = ahtHum.relative_humidity;
     }
-    persisted_aht_tempc = ahtTempC.temperature;
-    persisted_aht_hum = ahtHum.relative_humidity;
   }
 }
 

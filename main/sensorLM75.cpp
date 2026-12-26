@@ -63,7 +63,7 @@ void setupZsensorLM75() {
 }
 
 void MeasureTemp() {
-  if (millis() > (timelm75 + TimeBetweenReadinglm75)) {
+  if ((unsigned long)(millis() - timelm75) >= TimeBetweenReadinglm75) {
     THEENGS_LOG_TRACE(F("Read LM75 Sensor" CR));
 
     timelm75 = millis();
@@ -93,8 +93,8 @@ void MeasureTemp() {
       } else {
         THEENGS_LOG_NOTICE(F("Same Temp. Don't send it" CR));
       }
+      persisted_lm75_tempc = lm75TempC;
     }
-    persisted_lm75_tempc = lm75TempC;
   }
 }
 

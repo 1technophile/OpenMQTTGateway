@@ -52,8 +52,8 @@ void setupZsensorTEMT6000() {
 }
 
 void MeasureLightIntensityTEMT6000() {
-  if (millis() > (timetemt6000 + TimeBetweenReadingtemt6000)) {
-    static uint32_t persisted_lux;
+  if ((unsigned long)(millis() - timetemt6000) >= TimeBetweenReadingtemt6000) {
+    static float persisted_lux = -1.0f;
     timetemt6000 = millis();
 
     THEENGS_LOG_TRACE(F("Creating TEMT6000 buffer" CR));
